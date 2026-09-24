@@ -1,10 +1,11 @@
-import { type FC } from 'react';
+import { type FC, useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { SignOut, Clock, Stack, CaretDown, SidebarSimple } from '@phosphor-icons/react';
+import { SignOut, Clock, Stack, CaretDown, SidebarSimple, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react';
 import { ProgressBar } from '../ui/ProgressBar';
 import { formatTime } from '../../utils/session';
 import { cn } from '../../utils/cn';
+import { isSoundMuted, toggleSoundMuted } from '../../utils/sound';
 
 interface TestHeaderProps {
   onOpenSettings?: () => void;
@@ -39,7 +40,27 @@ export const TestHeader: FC<TestHeaderProps> = ({
   hideProgressBar = false,
   children,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  
+  const [muted, setMuted] = useState(() => isSoundMuted());
+
+  useEffect(() => {
+    const handleSoundToggle = (e: Event) => {
+      const custom = e as CustomEvent<boolean>;
+      if (typeof custom.detail === 'boolean') {
+        setMuted(custom.detail);
+      } else {
+        setMuted(isSoundMuted());
+      }
+    };
+    window.addEventListener('testownik-sound-toggle', handleSoundToggle);
+    return () => window.removeEventListener('testownik-sound-toggle', handleSoundToggle);
+  }, []);
+
+  const handleToggleMute = () => {
+    const next = toggleSoundMuted();
+    setMuted(next);
+  };
 
   return (
     <header className="sticky top-0 z-20 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 shadow-sm dark:shadow-zinc-900">
@@ -94,6 +115,18 @@ export const TestHeader: FC<TestHeaderProps> = ({
 
 
           <div className="flex items-center gap-2 sm:gap-4">
+            <button
+              onClick={handleToggleMute}
+              className="p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 transition-colors"
+              title={muted ? (i18n.language === 'en' ? 'Unmute sound' : 'Włącz dźwięk') : (i18n.language === 'en' ? 'Mute sound' : 'Wycisz dźwięk')}
+              aria-label={muted ? (i18n.language === 'en' ? 'Unmute sound' : 'Włącz dźwięk') : (i18n.language === 'en' ? 'Mute sound' : 'Wycisz dźwięk')}
+            >
+              {muted ? (
+                <SpeakerSlash className="w-5 h-5 text-red-400" />
+              ) : (
+                <SpeakerHigh className="w-5 h-5 text-emerald-500" />
+              )}
+            </button>
             <button 
               onClick={onOpenSettings}
               className="md:hidden p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"

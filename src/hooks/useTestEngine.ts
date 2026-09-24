@@ -186,7 +186,7 @@ export function useTestEngine({
       );
       const isCorrect = !isSkip && allSelectedCorrect && allCorrectSelected;
 
-      if (instantMode) {
+      if (!isSkip) {
         if (isCorrect) {
           playCorrectSound();
         } else {
