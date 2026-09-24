@@ -19,7 +19,6 @@ import { ChunkSelectorModal } from './test-view/ChunkSelectorModal';
 import { ChunkCompletionModal } from './test-view/ChunkCompletionModal';
 
 interface TestViewProps {
-  onOpenSettings?: () => void;
   session: SessionState;
   sessionId: string;
   onSessionUpdate: (session: SessionState) => void;

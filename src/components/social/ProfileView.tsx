@@ -19,9 +19,10 @@ export type ProfileTab = 'profile' | 'stats' | 'friends';
 interface ProfileViewProps {
   onOpenSettings?: () => void;
   initialTab?: ProfileTab;
+  settingsContent?: React.ReactNode;
 }
 
-export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initialTab = 'profile' }) => {
+export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initialTab = 'profile', settingsContent }) => {
   const { t, i18n } = useTranslation();
   const { user, signOut, deleteAccount } = useAuth();
   const { profile } = useProfile();
@@ -198,7 +199,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initia
           </div>
 
           {/* 3. Group 2: Ustawienia aplikacji */}
-          {onOpenSettings && (
+          {settingsContent ? (
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 px-3 uppercase tracking-wider">
+                {t('social.profile.sections.preferences')}
+              </span>
+              <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-xs p-4 flex flex-col gap-4">
+                {settingsContent}
+              </div>
+            </div>
+          ) : onOpenSettings ? (
             <div className="space-y-1.5">
               <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 px-3 uppercase tracking-wider">
                 {t('social.profile.sections.preferences')}
@@ -226,7 +236,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initia
                 </motion.button>
               </div>
             </div>
-          )}
+          ) : null}
 
           {/* 4. Group 3: Zarządzanie Sesją */}
           <div className="space-y-1.5">

@@ -66,8 +66,7 @@ const App: FC = () => {
     setShowPrivacyPolicy,
     showTermsOfService,
     setShowTermsOfService,
-    showMobileSettings,
-    setShowMobileSettings,
+
     isDark,
     handleStartSession,
     handleResetSession,
@@ -132,7 +131,7 @@ const App: FC = () => {
       return (
         <motion.div key="test" initial="initial" animate="animate" exit="exit" variants={pageVariants} transition={pageTransition} className="flex-1 flex flex-col">
           <TestView
-            onOpenSettings={() => setShowMobileSettings(true)}
+
             session={session}
             sessionId={currentSessionId}
             onSessionUpdate={handleSessionUpdate}
@@ -194,7 +193,7 @@ const App: FC = () => {
              
             onNavigate={(p) => {
               if (p === 'settings') {
-                setShowMobileSettings(true);
+                setPhase('profile');
               } else {
                 setPhase(p);
               }
@@ -246,7 +245,83 @@ const App: FC = () => {
                 {displayPhase === 'profile' && (
                   <AuthGuard onCancel={() => setPhase('dashboard')}>
                     <ProfileView 
-                      onOpenSettings={() => setShowMobileSettings(true)} 
+                      settingsContent={
+                        <>
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.questionFormat')}</span>
+                            <button
+                              onClick={() => setShowFormatInfo(true)}
+                              className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white bg-primary-500 hover:bg-primary-600 transition-colors"
+                            >
+                              {t('settings.view')}
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.language')}</span>
+                            <LanguageSwitcher />
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.colorTheme')}</span>
+                            <ThemePicker />
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.darkMode')}</span>
+                            <DarkModeToggle />
+                          </div>
+                          
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.uiScale')}</span>
+                            <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg p-1">
+                              <button
+                                onClick={zoomOut}
+                                className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 transition shadow-sm"
+                              >
+                                −
+                              </button>
+                              <button
+                                onClick={resetZoom}
+                                className="px-2 h-8 flex items-center justify-center rounded-md text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:text-zinc-800 dark:hover:text-zinc-100 hover:bg-white dark:hover:bg-zinc-700 transition font-mono tabular-nums shadow-sm min-w-[3.5rem]"
+                              >
+                                {Math.round(zoomLevel * 100)}%
+                              </button>
+                              <button
+                                onClick={zoomIn}
+                                className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 transition shadow-sm"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="pt-4 mt-2 border-t border-zinc-200/50 dark:border-zinc-800/50 flex flex-col items-center gap-3">
+                            <div className="flex items-center gap-4">
+                              <button
+                                onClick={() => setShowPrivacyPolicy(true)}
+                                className="text-xs font-semibold text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200 transition-colors"
+                              >
+                                {t('settings.privacyPolicy')}
+                              </button>
+                              <button
+                                onClick={() => setShowTermsOfService(true)}
+                                className="text-xs font-semibold text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200 transition-colors"
+                              >
+                                {t('termsModal.title')}
+                              </button>
+                            </div>
+                            <a
+                              href="https://github.com/ffxwrld"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-semibold text-zinc-300 dark:text-zinc-600 hover:text-primary-500 transition-colors duration-150 font-mono"
+                            >
+                              by fifi
+                            </a>
+                          </div>
+                        </>
+                      }
                     />
                   </AuthGuard>
                 )}
@@ -283,115 +358,7 @@ const App: FC = () => {
       
       
 
-      {/* Mobile Settings Modal */}
-      <AnimatePresence>
-        {showMobileSettings && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-4 sm:p-6"
-            onClick={() => setShowMobileSettings(false)}
-          >
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: "spring", damping: 25, stiffness: 300 }}
-              onClick={e => e.stopPropagation()}
-              className="w-full max-w-sm bg-white dark:bg-zinc-900 rounded-3xl p-6 shadow-2xl border border-zinc-200 dark:border-zinc-800 space-y-6"
-            >
-              <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-4">
-                <h3 className="text-lg font-bold text-zinc-900 dark:text-white">{t('settings.title')}</h3>
-                <button
-                  onClick={() => setShowMobileSettings(false)}
-                  className="w-8 h-8 flex items-center justify-center rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-                >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
 
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.questionFormat')}</span>
-                  <button
-                    onClick={() => { setShowMobileSettings(false); setShowFormatInfo(true); }}
-                    className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white bg-primary-500 hover:bg-primary-600 transition-colors"
-                  >
-                    {t('settings.view')}
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.language')}</span>
-                  <LanguageSwitcher />
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.colorTheme')}</span>
-                  <ThemePicker />
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.darkMode')}</span>
-                  <DarkModeToggle />
-                </div>
-                
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.uiScale')}</span>
-                  <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg p-1">
-                    <button
-                      onClick={zoomOut}
-                      className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 transition shadow-sm"
-                    >
-                      −
-                    </button>
-                    <button
-                      onClick={resetZoom}
-                      className="px-2 h-8 flex items-center justify-center rounded-md text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:text-zinc-800 dark:hover:text-zinc-100 hover:bg-white dark:hover:bg-zinc-700 transition font-mono tabular-nums shadow-sm min-w-[3.5rem]"
-                    >
-                      {Math.round(zoomLevel * 100)}%
-                    </button>
-                    <button
-                      onClick={zoomIn}
-                      className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 transition shadow-sm"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-6 mt-6 border-t border-zinc-200 dark:border-zinc-800 flex flex-col items-center gap-3">
-                <div className="flex items-center gap-4">
-                  <button
-                    onClick={() => setShowPrivacyPolicy(true)}
-                    className="text-xs font-semibold text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200 transition-colors"
-                  >
-                    {t('settings.privacyPolicy')}
-                  </button>
-                  <button
-                    onClick={() => setShowTermsOfService(true)}
-                    className="text-xs font-semibold text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200 transition-colors"
-                  >
-                    {t('termsModal.title')}
-                  </button>
-                </div>
-                <a
-                  href="https://github.com/ffxwrld"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs font-semibold text-zinc-300 dark:text-zinc-600 hover:text-primary-500 transition-colors duration-150 font-mono"
-                >
-                  by fifi
-                </a>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
 
 
