@@ -20,9 +20,10 @@ interface ProfileViewProps {
   onOpenSettings?: () => void;
   initialTab?: ProfileTab;
   settingsContent?: React.ReactNode;
+  onLoginRequest?: () => void;
 }
 
-export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initialTab = 'profile', settingsContent }) => {
+export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initialTab = 'profile', settingsContent, onLoginRequest }) => {
   const { t, i18n } = useTranslation();
   const { user, signOut, deleteAccount } = useAuth();
   const { profile } = useProfile();
@@ -57,17 +58,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initia
     toast.success(t('social.profile.syncSuccess'));
   };
 
-  if (!profile) return null;
+  // if (!profile) return null; // Removed to allow unauthenticated access to settings
 
-  const initial = profile.username.charAt(0).toUpperCase();
-  const colorHash = profile.username.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+  const initial = profile ? profile.username.charAt(0).toUpperCase() : '?';
+  const colorHash = profile ? profile.username.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) : 0;
   const hue = colorHash % 360;
-  const avatarStyle = { backgroundColor: `hsl(${hue}, 70%, 50%)` };
+  const avatarStyle = profile ? { backgroundColor: `hsl(${hue}, 70%, 50%)` } : { backgroundColor: '#888' };
 
   const tabs: { id: ProfileTab; label: string; icon: React.ReactNode }[] = [
     { id: 'profile', label: t('social.profile.tabs.account'), icon: <User className="w-4 h-4" /> },
-    { id: 'stats', label: t('social.profile.tabs.stats'), icon: <ChartBar className="w-4 h-4" /> },
-    { id: 'friends', label: t('social.profile.tabs.friends'), icon: <Users className="w-4 h-4" /> },
+    ...(profile ? [
+      { id: 'stats' as ProfileTab, label: t('social.profile.tabs.stats'), icon: <ChartBar className="w-4 h-4" /> },
+      { id: 'friends' as ProfileTab, label: t('social.profile.tabs.friends'), icon: <Users className="w-4 h-4" /> }
+    ] : [])
   ];
 
   return (
@@ -132,73 +135,94 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initia
           className="max-w-xl mx-auto space-y-6"
         >
           {/* 1. Identity Hero Card (Apple ID Card) */}
-          <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800/80 rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center shadow-xs">
-            <div 
-              className="w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center text-3xl sm:text-4xl font-bold text-white shadow-md mb-3.5 border-2 border-white dark:border-zinc-800"
-              style={avatarStyle}
-            >
-              {initial}
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-50 tracking-tight">
-              {profile.username}
-            </h2>
-            {userEmail ? (
-              <div className="flex items-center gap-1.5 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-medium">
-                <EnvelopeSimple className="w-3.5 h-3.5 opacity-70" />
-                <span>{userEmail}</span>
+          {profile ? (
+            <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800/80 rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center shadow-xs">
+              <div 
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center text-3xl sm:text-4xl font-bold text-white shadow-md mb-3.5 border-2 border-white dark:border-zinc-800"
+                style={avatarStyle}
+              >
+                {initial}
               </div>
-            ) : (
-              <div className="flex items-center gap-1.5 text-xs sm:text-sm text-zinc-400 dark:text-zinc-500 mt-1 font-medium">
-                <User className="w-3.5 h-3.5 opacity-70" />
-                <span>{t('social.profile.guestAccount')}</span>
+              <h2 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-50 tracking-tight">
+                {profile.username}
+              </h2>
+              {userEmail ? (
+                <div className="flex items-center gap-1.5 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-medium">
+                  <EnvelopeSimple className="w-3.5 h-3.5 opacity-70" />
+                  <span>{userEmail}</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 text-xs sm:text-sm text-zinc-400 dark:text-zinc-500 mt-1 font-medium">
+                  <User className="w-3.5 h-3.5 opacity-70" />
+                  <span>{t('social.profile.guestAccount')}</span>
+                </div>
+              )}
+              <div className="mt-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 text-xs font-medium border border-zinc-200/50 dark:border-zinc-700/50">
+                <Calendar className="w-3.5 h-3.5 text-primary-500" />
+                <span>
+                  {t('social.profile.joined', { 
+                    date: new Date(profile.created_at).toLocaleDateString(i18n.language === 'pl' ? 'pl-PL' : 'en-US') 
+                  })}
+                </span>
               </div>
-            )}
-            <div className="mt-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100/90 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 text-xs font-medium border border-zinc-200/50 dark:border-zinc-700/50">
-              <Calendar className="w-3.5 h-3.5 text-primary-500" />
-              <span>
-                {t('social.profile.joined', { 
-                  date: new Date(profile.created_at).toLocaleDateString(i18n.language === 'pl' ? 'pl-PL' : 'en-US') 
-                })}
-              </span>
             </div>
-          </div>
+          ) : (
+            <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800/80 rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center shadow-xs">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center text-zinc-400 bg-zinc-100 dark:bg-zinc-800 mb-3.5 border-2 border-white dark:border-zinc-800">
+                <User className="w-8 h-8" />
+              </div>
+              <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-50 tracking-tight">
+                {t('auth.login', 'Zaloguj się')}
+              </h2>
+              <div className="text-sm text-zinc-500 dark:text-zinc-400 mt-2 mb-6">
+                Utwórz bezpłatny profil, by odblokować statystyki, synchronizację w chmurze i tryb multiplayer.
+              </div>
+              {onLoginRequest && (
+                <Button onClick={onLoginRequest} variant="primary">
+                  {t('auth.login', 'Zaloguj się / Zarejestruj')}
+                </Button>
+              )}
+            </div>
+          )}
 
           {/* 2. Group 1: Chmura i Synchronizacja */}
-          <div className="space-y-1.5">
-            <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 px-3 uppercase tracking-wider">
-              {t('social.profile.sections.cloudData')}
-            </span>
-            <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-xs">
-              {/* Synchronizacja */}
-              <div className="flex items-center justify-between p-4 hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 transition-colors">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
-                    <Cloud className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                      {t('social.profile.syncTitle')}
+          {profile && (
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 px-3 uppercase tracking-wider">
+                {t('social.profile.sections.cloudData')}
+              </span>
+              <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-xs">
+                {/* Synchronizacja */}
+                <div className="flex items-center justify-between p-4 hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 transition-colors">
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+                      <Cloud className="w-4 h-4" />
                     </div>
-                    <div className="text-xs text-zinc-500 dark:text-zinc-400">
-                      {t('social.profile.syncDesc')}
+                    <div>
+                      <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        {t('social.profile.syncTitle')}
+                      </div>
+                      <div className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {t('social.profile.syncDesc')}
+                      </div>
                     </div>
                   </div>
+                  <Button 
+                    variant="secondary" 
+                    size="sm"
+                    onClick={handleSync} 
+                    disabled={syncing}
+                    className="flex items-center gap-1.5 shrink-0"
+                  >
+                    <ArrowsClockwise className={cn("w-3.5 h-3.5", syncing && "animate-spin")} />
+                    {syncing ? t('social.profile.syncingBtn') : t('social.profile.syncBtn')}
+                  </Button>
                 </div>
-                <Button 
-                  variant="secondary" 
-                  size="sm"
-                  onClick={handleSync} 
-                  disabled={syncing}
-                  className="flex items-center gap-1.5 shrink-0"
-                >
-                  <ArrowsClockwise className={cn("w-3.5 h-3.5", syncing && "animate-spin")} />
-                  {syncing ? t('social.profile.syncingBtn') : t('social.profile.syncBtn')}
-                </Button>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* 3. Group 2: Ustawienia aplikacji */}
+          {/* 3. Group 2: Ustawienia aplikacji (Dostępne ZAWSZE) */}
           {settingsContent ? (
             <div className="space-y-1.5">
               <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 px-3 uppercase tracking-wider">
@@ -238,33 +262,36 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initia
             </div>
           ) : null}
 
-          {/* 4. Group 3: Zarządzanie Sesją */}
-          <div className="space-y-1.5">
-            <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 px-3 uppercase tracking-wider">
-              {t('social.profile.sections.session')}
-            </span>
-            <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-xs">
-              <motion.button
-                whileTap={{ scale: 0.99 }}
-                onClick={signOut}
-                className="w-full flex items-center justify-between p-4 hover:bg-rose-50/50 dark:hover:bg-rose-950/20 transition-colors text-left cursor-pointer group"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center shrink-0">
-                    <SignOut className="w-4 h-4" />
+          {/* 4. Group 3: Zarządzanie Sesją (Tylko zalogowani) */}
+          {profile && (
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-zinc-400 dark:text-zinc-500 px-3 uppercase tracking-wider">
+                {t('social.profile.sections.session')}
+              </span>
+              <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-xs">
+                <motion.button
+                  whileTap={{ scale: 0.99 }}
+                  onClick={signOut}
+                  className="w-full flex items-center justify-between p-4 hover:bg-rose-50/50 dark:hover:bg-rose-950/20 transition-colors text-left cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center shrink-0">
+                      <SignOut className="w-4 h-4" />
+                    </div>
+                    <div className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+                      {t('social.profile.logoutBtn')}
+                    </div>
                   </div>
-                  <div className="text-sm font-semibold text-rose-600 dark:text-rose-400">
-                    {t('social.profile.logoutBtn')}
-                  </div>
-                </div>
-                <CaretRight className="w-4 h-4 text-rose-300 dark:text-rose-800 group-hover:translate-x-0.5 transition-transform" />
-              </motion.button>
+                  <CaretRight className="w-4 h-4 text-rose-300 dark:text-rose-800 group-hover:translate-x-0.5 transition-transform" />
+                </motion.button>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* 5. Dyskretna strefa usuwania konta */}
-          <div className="pt-2 flex flex-col items-center text-center">
-            <button
+          {/* 5. Dyskretna strefa usuwania konta (Tylko zalogowani) */}
+          {profile && (
+            <div className="pt-2 flex flex-col items-center text-center">
+              <button
               type="button"
               onClick={handleDeleteAccount}
               disabled={isDeleting}
@@ -276,6 +303,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ onOpenSettings, initia
               {t('social.profile.deleteAccountDesc')}
             </p>
           </div>
+          )}
         </motion.div>
       )}
 

@@ -36,8 +36,19 @@ function createWindow() {
   });
 
   // Block unauthorized popup windows
-  mainWindow.webContents.setWindowOpenHandler(() => {
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    require('electron').shell.openExternal(url);
     return { action: 'deny' };
+  });
+
+  // Prevent navigation to external sites inside the app window
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const isLocalhost = url.startsWith('http://localhost:5173');
+    const isFile = url.startsWith('file://') && url.includes('/dist/index.html');
+    if (!isLocalhost && !isFile) {
+      event.preventDefault();
+      require('electron').shell.openExternal(url);
+    }
   });
 
   mainWindow.webContents.on('will-prevent-unload', (event) => {

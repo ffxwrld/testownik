@@ -8,6 +8,10 @@ import { MultiplayerProvider } from "./contexts/MultiplayerContext";
 import { IconContext } from "@phosphor-icons/react";
 import "./i18n/config";
 
+// Prevent default drag and drop behavior globally (Electron security practice)
+window.addEventListener('dragover', (e) => e.preventDefault(), false);
+window.addEventListener('drop', (e) => e.preventDefault(), false);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <IconContext.Provider

@@ -88,6 +88,8 @@ const App: FC = () => {
     sessionId: string;
   } | null>(null);
 
+  const [showLoginModal, setShowLoginModal] = useState(false);
+
   const pageVariants = {
     initial: { opacity: 0 },
     animate: { 
@@ -243,8 +245,92 @@ const App: FC = () => {
                   <ScheduleView onResumeSession={handleResumeSession} />
                 )}
                 {displayPhase === 'profile' && (
-                  <AuthGuard onCancel={() => setPhase('dashboard')}>
+                  showLoginModal ? (
+                    <AuthGuard onCancel={() => setShowLoginModal(false)}>
+                      <ProfileView 
+                        onLoginRequest={() => setShowLoginModal(true)}
+                        settingsContent={
+                        <>
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.questionFormat')}</span>
+                            <button
+                              onClick={() => setShowFormatInfo(true)}
+                              className="text-xs font-semibold px-3 py-1.5 rounded-lg text-white bg-primary-500 hover:bg-primary-600 transition-colors"
+                            >
+                              {t('settings.view')}
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.language')}</span>
+                            <LanguageSwitcher />
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.colorTheme')}</span>
+                            <ThemePicker />
+                          </div>
+
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.darkMode')}</span>
+                            <DarkModeToggle />
+                          </div>
+                          
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{t('settings.uiScale')}</span>
+                            <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg p-1">
+                              <button
+                                onClick={zoomOut}
+                                className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 transition shadow-sm"
+                              >
+                                −
+                              </button>
+                              <button
+                                onClick={resetZoom}
+                                className="px-2 h-8 flex items-center justify-center rounded-md text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:text-zinc-800 dark:hover:text-zinc-100 hover:bg-white dark:hover:bg-zinc-700 transition font-mono tabular-nums shadow-sm min-w-[3.5rem]"
+                              >
+                                {Math.round(zoomLevel * 100)}%
+                              </button>
+                              <button
+                                onClick={zoomIn}
+                                className="w-8 h-8 flex items-center justify-center rounded-md text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-white dark:hover:bg-zinc-700 transition shadow-sm"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="pt-4 mt-2 border-t border-zinc-200/50 dark:border-zinc-800/50 flex flex-col items-center gap-3">
+                            <div className="flex items-center gap-4">
+                              <button
+                                onClick={() => setShowPrivacyPolicy(true)}
+                                className="text-xs font-semibold text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200 transition-colors"
+                              >
+                                {t('settings.privacyPolicy')}
+                              </button>
+                              <button
+                                onClick={() => setShowTermsOfService(true)}
+                                className="text-xs font-semibold text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200 transition-colors"
+                              >
+                                {t('termsModal.title')}
+                              </button>
+                            </div>
+                            <a
+                              href="https://github.com/ffxwrld"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-semibold text-zinc-300 dark:text-zinc-600 hover:text-primary-500 transition-colors duration-150 font-mono"
+                            >
+                              by fifi
+                            </a>
+                          </div>
+                        </>
+                      }
+                    />
+                    </AuthGuard>
+                  ) : (
                     <ProfileView 
+                      onLoginRequest={() => setShowLoginModal(true)}
                       settingsContent={
                         <>
                           <div className="flex items-center justify-between">
@@ -323,7 +409,7 @@ const App: FC = () => {
                         </>
                       }
                     />
-                  </AuthGuard>
+                  )
                 )}
                 {displayPhase === 'friends' && (
                   <AuthGuard onCancel={() => setPhase('dashboard')}>

@@ -33,8 +33,8 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
 
   const mainTabs: { id: MainLayoutNavTarget; icon: React.ReactNode; label: string }[] = [
     { id: 'dashboard', icon: <SquaresFour className="w-5 h-5" />, label: t('nav.dashboard', 'Pulpit') },
-    { id: 'multiplayer', icon: <GameController className="w-5 h-5" />, label: t('nav.games', 'Graj') },
     { id: 'learn', icon: <Lightning className="w-5 h-5" />, label: t('nav.learn', 'Nauka') },
+    { id: 'multiplayer', icon: <GameController className="w-5 h-5" />, label: t('nav.games', 'Graj') },
     { id: 'schedule', icon: <Calendar className="w-5 h-5" />, label: t('nav.schedule', 'Harmonogram') },
   ];
 
@@ -116,32 +116,48 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
 
         {/* Fixed bottom area */}
         <div className="flex-none pt-4 border-t border-zinc-200/50 dark:border-zinc-800/50">
-          {/* User Profile Mini Snippet */}
-          {profile && (
-            <div 
-              className={`flex items-center gap-3 px-2 py-3 rounded-xl hover:bg-zinc-100/50 dark:hover:bg-zinc-800/50 transition cursor-pointer shrink-0 ${
-                currentPhase === 'profile' 
-                  ? 'bg-zinc-100 dark:bg-zinc-800/80 shadow-sm border border-zinc-200/50 dark:border-zinc-700/50' 
-                  : 'border border-transparent'
-              }`}
-              onClick={() => onNavigate?.('profile')}
-            >
-              <div 
-                className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shadow-inner shrink-0"
-                style={{ backgroundColor: `hsl(${profile.username.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) % 360}, 70%, 50%)` }}
-              >
-                {profile.username.charAt(0).toUpperCase()}
-              </div>
-              <div className="flex flex-col overflow-hidden">
-                <span className="text-sm font-bold text-zinc-900 dark:text-zinc-50 truncate">
-                  {profile.username}
-                </span>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
-                  {t('nav.level', 'Poz.')} {levelInfo.level} • {stats?.total_xp || 0} XP
-                </span>
-              </div>
-            </div>
-          )}
+          {/* User Profile / Settings Snippet */}
+          <div 
+            className={`flex items-center gap-3 px-2 py-3 rounded-xl hover:bg-zinc-100/50 dark:hover:bg-zinc-800/50 transition cursor-pointer shrink-0 ${
+              currentPhase === 'profile' 
+                ? 'bg-zinc-100 dark:bg-zinc-800/80 shadow-sm border border-zinc-200/50 dark:border-zinc-700/50' 
+                : 'border border-transparent'
+            }`}
+            onClick={() => onNavigate?.('profile')}
+          >
+            {profile ? (
+              <>
+                <div 
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shadow-inner shrink-0"
+                  style={{ backgroundColor: `hsl(${profile.username.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) % 360}, 70%, 50%)` }}
+                >
+                  {profile.username.charAt(0).toUpperCase()}
+                </div>
+                <div className="flex flex-col overflow-hidden">
+                  <span className="text-sm font-bold text-zinc-900 dark:text-zinc-50 truncate">
+                    {profile.username}
+                  </span>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
+                    {t('nav.level', 'Poz.')} {levelInfo.level} • {stats?.total_xp || 0} XP
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="w-10 h-10 rounded-full flex items-center justify-center text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shrink-0">
+                  <User className="w-5 h-5" />
+                </div>
+                <div className="flex flex-col overflow-hidden">
+                  <span className="text-sm font-bold text-zinc-900 dark:text-zinc-50 truncate">
+                    {t('auth.login', 'Zaloguj się')}
+                  </span>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
+                    {t('nav.settings', 'Ustawienia i profil')}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </nav>
 

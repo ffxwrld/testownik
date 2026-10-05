@@ -23,7 +23,7 @@ import { cn } from '../utils/cn';
 interface LearnViewProps {
   activeTab?: 'new' | 'saved';
   onTabChange?: (tab: 'new' | 'saved') => void;
-  onStartSession: (questions: Question[], repeatMode: number, baseName: string, images: Record<string, Blob>, targetDate?: string) => void;
+  onStartSession: (questions: Question[], repeatMode: number | 'spaced', baseName: string, images: Record<string, Blob>, targetDate?: string) => void;
   onResumeSession: (sessionId: string) => void;
   onDeleteSession: (sessionId: string) => void;
   onRenameSession: (sessionId: string, newName: string) => void | Promise<void>;
@@ -48,7 +48,7 @@ export const LearnView: FC<LearnViewProps> = ({
 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [images, setImages] = useState<Record<string, Blob>>({});
-  const [repeatMode, setRepeatMode] = useState<number>(1);
+  const [repeatMode, setRepeatMode] = useState<number | 'spaced'>(1);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -92,10 +92,11 @@ export const LearnView: FC<LearnViewProps> = ({
     }
   }, []);
 
-  const REPEAT_OPTIONS = useMemo(() => [
+  const REPEAT_OPTIONS: Array<{ value: number | 'spaced', label: string, description: string }> = useMemo(() => [
     { value: 1, label: t('repeatOptions.opt1Label', 'Szybka powtórka'), description: t('repeatOptions.opt1Desc', 'Każde pytanie pojawia się 1 raz. Idealne na szybkie odświeżenie przed kolokwium.') },
     { value: 2, label: t('repeatOptions.opt2Label', 'Solidna nauka'), description: t('repeatOptions.opt2Desc', 'Pytania wracają 2 razy. Dobry kompromis między czasem a utrwalaniem.') },
     { value: 3, label: t('repeatOptions.opt3Label', 'Głębokie zapamiętanie'), description: t('repeatOptions.opt3Desc', 'Algorytm powtarza trudne pytania 3 razy. Maksymalna retencja wiedzy.') },
+    { value: 'spaced', label: t('repeatOptions.spacedLabel', 'Spaced Repetition'), description: t('repeatOptions.spacedDesc', 'Algorytm inteligentnie rozkłada powtórki na kolejne dni dla długoterminowego zapamiętywania.') },
   ], [t]);
 
   const handleFile = async (file: File) => {
@@ -468,7 +469,7 @@ export const LearnView: FC<LearnViewProps> = ({
                            {repeatMode === opt.value && <div className="w-3 h-3 bg-primary-500 rounded-full" />}
                         </div>
                         <div>
-                          <div className="font-bold text-zinc-900 dark:text-zinc-100">{opt.label} ({opt.value}x)</div>
+                          <div className="font-bold text-zinc-900 dark:text-zinc-100">{opt.label} {typeof opt.value === 'number' ? `(${opt.value}x)` : ''}</div>
                           <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">{opt.description}</div>
                         </div>
                       </button>

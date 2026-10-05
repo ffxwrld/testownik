@@ -473,6 +473,10 @@ export const useMultiplayer = () => {
       })
       .on('broadcast', { event: 'pkg_transfer_start' }, ({ payload }: { payload: PackageTransferStartPayload }) => {
         if (payload.target !== profile.id && payload.target !== 'all') return;
+        if (payload.totalSize > 100 * 1024 * 1024) {
+          addLog(`Odrzucono paczkę: zbyt duża (${Math.round(payload.totalSize / 1024 / 1024)} MB). Limit to 100 MB.`);
+          return;
+        }
         addLog(`Pobieranie paczki przez relay (${Math.round(payload.totalSize / 1024)} KB)...`);
         incomingSupabasePkgRef.current = {
           totalChunks: payload.totalChunks,
