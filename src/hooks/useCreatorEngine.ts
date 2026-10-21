@@ -199,6 +199,7 @@ export function useCreatorEngine(
 
   const handleAddAnswer = () => {
     if (!activeQuestion) return;
+    if (activeQuestion.answers.length >= 10) return;
     updateActiveQuestion({
       answers: [...activeQuestion.answers, { id: generateId(), text: '', isCorrect: false }]
     });

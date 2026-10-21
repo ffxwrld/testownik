@@ -119,10 +119,10 @@ export const SummaryView: FC<SummaryViewProps> = ({
                 <BeerStein className="w-8 h-8" weight="duotone" />
               </div>
               <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-2">
-                {t('summary.beerModal.title')}
+                {t('summary.beerModal.title', 'Postaw piwo twórcom!')}
               </h3>
               <p className="text-sm text-zinc-600 dark:text-zinc-400 mb-6">
-                {t('summary.beerModal.description')}
+                {t('summary.beerModal.description', 'Podoba Ci się Testownik? Możesz wesprzeć dalszy rozwój projektu stawiając wirtualne piwo.')}
               </p>
               <div className="flex gap-3">
                 <Button 
@@ -130,7 +130,7 @@ export const SummaryView: FC<SummaryViewProps> = ({
                   fullWidth 
                   onClick={() => setShowBeerModal(false)}
                 >
-                  {t('summary.beerModal.close')}
+                  {t('summary.beerModal.close', 'Zamknij')}
                 </Button>
                 <Button 
                   variant="primary" 
@@ -141,7 +141,7 @@ export const SummaryView: FC<SummaryViewProps> = ({
                   }}
                   className="bg-amber-500 hover:bg-amber-600 text-white shadow-amber-500/20"
                 >
-                  {t('summary.beerModal.buyBeer')}
+                  {t('summary.beerModal.buyBeer', 'Postaw piwo 🍺')}
                 </Button>
               </div>
             </motion.div>

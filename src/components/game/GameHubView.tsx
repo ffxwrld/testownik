@@ -2,15 +2,17 @@ import { FC, useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import {
-  GameController, Users, Heart, Lightning, Sparkle, Trophy, Play, Stack, CaretRight, X, SignIn, Flame, ArrowUpRight } from '@phosphor-icons/react';
+  GameController, Users, Heart, Lightning, Sparkle, Trophy, Play, Stack, CaretRight, X, SignIn, Flame, ArrowUpRight, LockKey } from '@phosphor-icons/react';
 import { Question, SavedSessionMetadata } from '../../models/types';
 import { SoloGameMode, getSoloModeRecord } from '../../utils/arcadeStorage';
 import { getAllSessionMetadata, loadSession } from '../../utils/session';
 import { MultiplayerView } from '../multiplayer/MultiplayerView';
 import { useAuth } from '../../hooks/useAuth';
+import { useMultiplayerContext } from '../../contexts/MultiplayerContext';
 import { Button } from '../ui/Button';
 import { PageHeader } from '../common/PageHeader';
 import { toast } from 'sonner';
+import { cn } from '../../utils/cn';
 
 interface GameHubViewProps {
   onStartSession: (sessionId: string) => void;
@@ -50,6 +52,14 @@ export const GameHubView: FC<GameHubViewProps> = ({
   const [loadingDeckId, setLoadingDeckId] = useState<string | null>(null);
 
   const { user } = useAuth();
+  const { roomCode } = useMultiplayerContext();
+  const isInRoom = Boolean(roomCode);
+
+  useEffect(() => {
+    if (isInRoom && activeTab !== 'multiplayer') {
+      setActiveTab('multiplayer');
+    }
+  }, [isInRoom, activeTab]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -118,12 +128,21 @@ export const GameHubView: FC<GameHubViewProps> = ({
           <div className="inline-flex p-1 rounded-2xl bg-zinc-200/60 dark:bg-zinc-800/60 backdrop-blur-md border border-zinc-300/40 dark:border-zinc-700/40 self-start sm:self-auto">
             <button
               type="button"
-              onClick={() => setActiveTab('solo')}
-              className={`relative px-4 py-2 rounded-xl text-sm font-semibold transition-colors duration-200 cursor-pointer ${
+              onClick={() => {
+                if (isInRoom) {
+                  toast.warning(t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.'));
+                  return;
+                }
+                setActiveTab('solo');
+              }}
+              title={isInRoom ? t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.') : undefined}
+              className={cn(
+                "relative px-4 py-2 rounded-xl text-sm font-semibold transition-colors duration-200",
+                isInRoom ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                 activeTab === 'solo'
                   ? 'text-zinc-900 dark:text-white'
                   : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-              }`}
+              )}
             >
               {activeTab === 'solo' && (
                 <motion.div
@@ -135,6 +154,7 @@ export const GameHubView: FC<GameHubViewProps> = ({
               <span className="relative z-10 flex items-center gap-2">
                 <Flame className="w-4 h-4 text-rose-500" />
                 <span>{t('games.tabs.solo')}</span>
+                {isInRoom && <LockKey className="w-3.5 h-3.5 text-zinc-400" weight="bold" />}
               </span>
             </button>
 

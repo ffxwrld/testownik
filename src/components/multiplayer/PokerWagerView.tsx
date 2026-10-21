@@ -30,7 +30,7 @@ interface PokerWagerViewProps {
   onQuit: () => void;
 }
 
-const ANSWER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const ANSWER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
 export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => {
   const { t } = useTranslation();

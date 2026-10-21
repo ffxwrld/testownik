@@ -42,6 +42,10 @@ try { toast.success(t('auth.codeSent')); } catch(e){}
 
     try {
       await verifyOtp(email, code);
+      toast.success(t('auth.emailConfirmed', 'Adres e-mail został pomyślnie potwierdzony!'), {
+        description: t('auth.emailConfirmedDesc', 'Zalogowano pomyślnie. Witaj w aplikacji!'),
+        id: 'email-confirmed-toast'
+      });
       // AuthGuard will automatically detect session change and dismiss this view
     } catch (err: unknown) {
       const msg = (err as Error)?.message || 'Error';

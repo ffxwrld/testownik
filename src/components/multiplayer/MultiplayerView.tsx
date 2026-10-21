@@ -539,7 +539,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({ onStartSession
               </div>
 
               <button 
-                onClick={() => { cleanup(); setView('menu'); }}
+                onClick={handleLeaveLobby}
                 className="text-zinc-500 hover:text-zinc-900 dark:hover:text-white font-bold transition-colors cursor-pointer"
               >
                 {t('multiplayer.lobby.leaveRoom', 'Opuść pokój')}

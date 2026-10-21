@@ -45,8 +45,10 @@ describe('parser.ts', () => {
       expect(() => decodeMask('XABC')).toThrow('Invalid mask format');
     });
 
-    it('should throw if no correct answer found', () => {
-      expect(() => decodeMask('X0000')).toThrow("No '1' found in mask");
+    it('should parse mask with no correct answers (all false)', () => {
+      const res = decodeMask('X0000');
+      expect(res.indices).toEqual([]);
+      expect(res.digits).toBe('0000');
     });
 
     it('should extract binary block even if trailing garbage exists', () => {
@@ -86,6 +88,19 @@ Odp 4`;
       expect(q?.text).toBe('Pytanie testowe\nLinia 2 pytania\nLinia 3 pytania');
       expect(q?.answers.length).toBe(4);
       expect(q?.answers[1].isCorrect).toBe(true);
+    });
+
+    it('should parse question where all answers are false (X0000)', () => {
+      const content = `X0000
+Pytanie z samymi fałszywymi odpowiedziami
+Odp 1
+Odp 2
+Odp 3
+Odp 4`;
+      const q = parseQuestionFile(content, 'test_zero.txt');
+      expect(q).not.toBeNull();
+      expect(q?.correctAnswerIndices).toEqual([]);
+      expect(q?.answers.every(a => !a.isCorrect)).toBe(true);
     });
 
     it('should return null (skip) if answers are missing', () => {

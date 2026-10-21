@@ -90,9 +90,12 @@
       "satisfactory": "Dostateczny",
       "needsImprovement": "Wymaga poprawy"
     },
-    "beerModalTitle": "Koniec testu!",
-    "beerModalDesc": "Gratulacje, świetna robota! W pełni zasłużyłeś na zimne piwo.",
-    "beerModalBtn": "Dzięki!",
+    "beerModal": {
+      "title": "Postaw piwo twórcom!",
+      "description": "Podoba Ci się Testownik? Możesz wesprzeć dalszy rozwój projektu stawiając wirtualne piwo.",
+      "close": "Zamknij",
+      "buyBeer": "Postaw piwo 🍺"
+    },
     "testFinished": "Test zakończony!",
     "testFinishedDesc": "Gratulacje! Odpowiedziałeś poprawnie na wszystkie {{count}} pytań.",
     "timeLabel": "Czas",
@@ -342,7 +345,9 @@
     "loggedAsOther": "Zalogowano jako inny użytkownik?",
     "signOut": "Wyloguj się",
     "guestLogin": "Utwórz konto lokalne (Gość)",
-    "guestError": "Błąd tworzenia konta lokalnego"
+    "guestError": "Błąd tworzenia konta lokalnego",
+    "emailConfirmed": "Adres e-mail został pomyślnie potwierdzony!",
+    "emailConfirmedDesc": "Zalogowano pomyślnie. Witaj w aplikacji!"
   },
   "social": {
     "profile": {
@@ -503,12 +508,18 @@
     "dragDropTitle": "Upuść plik .zip z testem tutaj",
     "newSessionModal": {
       "title": "Rozpocznij naukę",
+      "titleFlashcards": "Rozpocznij naukę fiszek",
       "questionsLoaded": "{{count}} pytań załadowano",
       "sessionName": "Nazwa sesji",
       "sessionNamePlaceholder": "np. Egzamin z Biologii",
+      "flashcardsName": "Nazwa zestawu fiszek",
+      "flashcardsNamePlaceholder": "np. Fiszki z Biologii",
+      "flashcardsModeTitle": "Inteligentny tryb fiszek",
+      "flashcardsModeDesc": "Fiszki wykorzystują algorytm aktywnego przypominania (Spaced Repetition). Karty, które oznaczysz jako \"Powtórz\", będą powracać w sesji, aż do ich pełnego opanowania.",
       "targetDate": "Data egzaminu (opcjonalnie)",
       "repeatMode": "Tryb powtórzeń",
-      "startBtn": "Rozpocznij test"
+      "startBtn": "Rozpocznij test",
+      "startFlashcardsBtn": "Rozpocznij naukę fiszek"
     }
   },
   "share": {
@@ -731,8 +742,11 @@
       "hostBadge": "Host",
       "statusInLobby": "W poczekalni",
       "statusDownloading": "Pobieranie paczki...",
-      "statusReady": "Gotowy"
+      "statusReady": "Gotowy",
+      "youAreHostNow": "Gospodarz opuścił pokój. Zostałeś nowym gospodarzem!",
+      "newHostNotification": "Gospodarz opuścił pokój. Nowym gospodarzem jest {{username}}."
     },
+    "navigationLocked": "Jesteś w aktywnym pokoju. Opuść pokój w grze, aby przejść do innych zakładek.",
     "mode": {
       "title": "Tryb Gry",
       "hostSelected": "Wybór gospodarza",
@@ -849,8 +863,10 @@
     }
   },
   "importModal": {
-    "title": "Importuj pytania",
-    "desc": "Wklej poniżej tekst skopiowany z Quizleta, pliku Excel (CSV) lub wygenerowany przez AI. Apka sama rozpozna format.",
+    "title": "Importuj pytania i fiszki",
+    "desc": "Wklej tekst skopiowany z Quizleta, Excela, AI lub dodawaj fiszki pojedynczo ręcznie.",
+    "tabPaste": "Wklej tekst (Quizlet, notatki, AI)",
+    "tabManual": "Dodawaj pojedynczo (+1)",
     "placeholder": "Skopiuj i wklej tutaj pytania...",
     "defaultNewPack": "Nowa paczka",
     "defaultImported": "Importowane pytania",
@@ -860,16 +876,28 @@
     "tabSep": "Tabulator (\\t)",
     "commaSep": "Przecinek (,)",
     "dashSep": "Myślnik (-)",
+    "colonSep": "Dwukropek (:)",
     "customSep": "Niestandardowy...",
     "customPlaceholder": "Wpisz separator",
     "newlineSep": "Nowa linia (\\n)",
     "doubleNewlineSep": "Dwie nowe linie (\\n\\n)",
     "semicolonSep": "Średnik (;)",
     "previewTitle": "Podgląd (znaleziono {{count}} pytań)",
-    "packNamePlaceholder": "Nazwa paczki...",
+    "packNamePlaceholder": "Nazwa paczki / fiszek...",
     "moreQuestions": "+ {{count}} kolejnych pytań...",
     "cancel": "Anuluj",
-    "importBtn": "Importuj {{count}} pytań"
+    "importBtn": "Importuj {{count}} pytań",
+    "sampleBtn": "Wstaw przykład",
+    "frontLabel": "Przód fiszki (Pojęcie / Pytanie)",
+    "frontPlaceholder": "np. Fotosynteza",
+    "backLabel": "Tył fiszki (Definicja / Odpowiedź)",
+    "backPlaceholder": "np. Proces wytwarzania związków organicznych z CO2 i wody",
+    "addCardBtn": "Dodaj fiszkę",
+    "addCardHint": "Wskazówka: Naciśnij Enter w polu odpowiedzi, aby szybko dodać",
+    "cardsCount": "Liczba fiszek: {{count}}",
+    "noManualCards": "Nie dodano jeszcze żadnych fiszek. Wypełnij pola powyżej i kliknij 'Dodaj fiszkę'.",
+    "removeCard": "Usuń fiszkę",
+    "saveAndStart": "Zatwierdź i przejdź do nauki ({{count}})"
   },
   "flashcards": {
     "title": "Fiszki",

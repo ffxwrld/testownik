@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { parseZipFile } from '../utils/parser';
 import { buildDemoQuestions } from '../utils/demo';
 import { Question, SavedSessionMetadata } from '../models/types';
-import { getAllSessionMetadata, loadSession, saveSession } from '../utils/session';
+import { getAllSessionMetadata, loadSession, saveSession, buildInitialSession } from '../utils/session';
 import { format } from 'date-fns';
 import { Button } from './ui/Button';
 import { DatePicker } from './ui/DatePicker';
@@ -162,9 +162,20 @@ export const LearnView: FC<LearnViewProps> = ({
     setSavedSessions(await getAllSessionMetadata());
   };
   
-  const handleStart = () => {
+  const handleStart = async () => {
     setShowConfigModal(false);
-    onStartSession(questions, repeatMode, baseName || fileName || 'Baza pytań', images, targetDate || undefined);
+    if (learningMode === 'flashcards') {
+      const defaultName = t('importModal.defaultNewPack', 'Fiszki');
+      const newSession = buildInitialSession(questions, 1, baseName || fileName || defaultName, targetDate || undefined);
+      const sessionId = await saveSession(newSession);
+      if (Object.keys(images).length > 0) {
+        const { saveSessionImages } = await import('../utils/db');
+        await saveSessionImages(sessionId, images);
+      }
+      onFlashcards(sessionId);
+    } else {
+      onStartSession(questions, repeatMode, baseName || fileName || 'Baza pytań', images, targetDate || undefined);
+    }
   };
 
   const [showImportModal, setShowImportModal] = useState(false);
@@ -394,49 +405,57 @@ export const LearnView: FC<LearnViewProps> = ({
 
       </div>
 
-      {/* Config Modal for New Test */}
+      {/* Config Modal for New Test / Flashcards */}
       {showConfigModal && createPortal(
         <AnimatePresence>
           <motion.div 
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto"
           >
             <motion.div 
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={{ type: "spring", bounce: 0.2, duration: 0.4 }}
-              className="bg-white dark:bg-[#0f0f13] rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 w-full max-w-lg p-6 md:p-8 relative overflow-hidden"
+              className="bg-white dark:bg-[#0f0f13] rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 w-full max-w-lg my-auto max-h-[min(90vh,760px)] flex flex-col relative overflow-hidden"
             >
-              <button 
-                onClick={() => setShowConfigModal(false)}
-                className="absolute top-4 right-4 p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 transition-colors"
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
+              {/* Header */}
+              <div className="p-6 md:p-8 pb-4 shrink-0 border-b border-zinc-100 dark:border-zinc-800/80 relative">
+                <button 
+                  onClick={() => setShowConfigModal(false)}
+                  className="absolute top-5 right-5 p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors"
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
 
-              <div className="mb-6">
                 <span className="text-xs font-bold text-primary-500 uppercase tracking-widest">
                   {t('learn.newSessionModal.questionsLoaded', '{{count}} pytań załadowano', { count: questions.length })}
                 </span>
-                <h3 className="text-2xl font-bold text-zinc-900 dark:text-zinc-50 mt-1">
-                  {t('learn.newSessionModal.title', 'Skonfiguruj nową sesję')}
+                <h3 className="text-xl md:text-2xl font-bold text-zinc-900 dark:text-zinc-50 mt-1">
+                  {learningMode === 'flashcards'
+                    ? t('learn.newSessionModal.titleFlashcards', 'Rozpocznij naukę fiszek')
+                    : t('learn.newSessionModal.title', 'Skonfiguruj nową sesję')}
                 </h3>
               </div>
               
-              <div className="space-y-6">
+              {/* Scrollable body */}
+              <div className="p-6 md:p-8 pt-5 flex-1 overflow-y-auto space-y-5">
                 <div>
-                  <label className="block text-sm font-semibold text-zinc-700 dark:text-zinc-300 mb-2">{t('learn.newSessionModal.sessionName')}</label>
+                  <label className="block text-sm font-semibold text-zinc-700 dark:text-zinc-300 mb-2">
+                    {learningMode === 'flashcards'
+                      ? t('learn.newSessionModal.flashcardsName', 'Nazwa zestawu fiszek')
+                      : t('learn.newSessionModal.sessionName')}
+                  </label>
                   <input
                     type="text"
                     value={baseName}
                     onChange={e => setBaseName(e.target.value)}
                     className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800 rounded-xl text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-primary-500/50 transition-shadow"
-                    placeholder={t('learn.newSessionModal.sessionNamePlaceholder')}
+                    placeholder={learningMode === 'flashcards' ? t('learn.newSessionModal.flashcardsNamePlaceholder', 'np. Fiszki z Biologii') : t('learn.newSessionModal.sessionNamePlaceholder')}
                   />
                 </div>
 
@@ -452,42 +471,66 @@ export const LearnView: FC<LearnViewProps> = ({
                   />
                 </div>
 
-                <div>
-                  <label className="block text-sm font-semibold text-zinc-700 dark:text-zinc-300 mb-3">{t('learn.newSessionModal.repeatMode')}</label>
-                  <div className="space-y-3">
-                    {REPEAT_OPTIONS.map((opt) => (
-                      <button type="button"
-                        key={opt.value}
-                        onClick={() => setRepeatMode(opt.value)}
-                        className={`w-full p-4 rounded-xl border-2 text-left transition cursor-pointer flex items-center gap-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
-                          repeatMode === opt.value
-                            ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
-                            : 'border-zinc-200 dark:border-zinc-700 hover:border-zinc-300 dark:hover:border-zinc-600 bg-transparent'
-                        }`}
-                      >
-                        <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${repeatMode === opt.value ? 'border-primary-500' : 'border-zinc-400 dark:border-zinc-600'}`}>
-                           {repeatMode === opt.value && <div className="w-3 h-3 bg-primary-500 rounded-full" />}
-                        </div>
-                        <div>
-                          <div className="font-bold text-zinc-900 dark:text-zinc-100">{opt.label} {typeof opt.value === 'number' ? `(${opt.value}x)` : ''}</div>
-                          <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">{opt.description}</div>
-                        </div>
-                      </button>
-                    ))}
+                {learningMode === 'test' ? (
+                  <div>
+                    <label className="block text-sm font-semibold text-zinc-700 dark:text-zinc-300 mb-3">{t('learn.newSessionModal.repeatMode')}</label>
+                    <div className="space-y-3">
+                      {REPEAT_OPTIONS.map((opt) => (
+                        <button type="button"
+                          key={opt.value}
+                          onClick={() => setRepeatMode(opt.value)}
+                          className={`w-full p-4 rounded-xl border-2 text-left transition cursor-pointer flex items-center gap-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 ${
+                            repeatMode === opt.value
+                              ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                              : 'border-zinc-200 dark:border-zinc-700 hover:border-zinc-300 dark:hover:border-zinc-600 bg-transparent'
+                          }`}
+                        >
+                          <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${repeatMode === opt.value ? 'border-primary-500' : 'border-zinc-400 dark:border-zinc-600'}`}>
+                             {repeatMode === opt.value && <div className="w-3 h-3 bg-primary-500 rounded-full" />}
+                          </div>
+                          <div>
+                            <div className="font-bold text-zinc-900 dark:text-zinc-100">{opt.label} {typeof opt.value === 'number' ? `(${opt.value}x)` : ''}</div>
+                            <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">{opt.description}</div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-zinc-800 dark:text-zinc-200">
+                    <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-bold mb-1">
+                      <Stack className="w-5 h-5 text-amber-500" />
+                      <span>{t('learn.newSessionModal.flashcardsModeTitle', 'Inteligentny tryb fiszek')}</span>
+                    </div>
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                      {t('learn.newSessionModal.flashcardsModeDesc', 'Fiszki wykorzystują algorytm aktywnego przypominania (Spaced Repetition). Karty, które oznaczysz jako "Powtórz", będą powracać w sesji, aż do ich pełnego opanowania.')}
+                    </p>
+                  </div>
+                )}
+              </div>
 
+              {/* Sticky footer with start button */}
+              <div className="p-5 md:p-6 pt-3 shrink-0 border-t border-zinc-100 dark:border-zinc-800/80 bg-white/95 dark:bg-[#0f0f13]/95 backdrop-blur-sm">
                 <Button
                   variant="primary"
                   size="xl"
                   fullWidth
                   onClick={handleStart}
-                  className="shadow-xl shadow-primary-600/20 mt-4"
+                  className="shadow-xl shadow-primary-600/20 cursor-pointer"
                 >
-                  <svg className="w-5 h-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 010 1.972l-11.54 6.347a1.125 1.125 0 01-1.667-.986V5.653z" />
-                  </svg>
-                  {t('learn.newSessionModal.startBtn')}
+                  {learningMode === 'flashcards' ? (
+                    <>
+                      <Stack className="w-5 h-5 mr-2" />
+                      {t('learn.newSessionModal.startFlashcardsBtn', 'Rozpocznij naukę fiszek')}
+                    </>
+                  ) : (
+                    <>
+                      <svg className="w-5 h-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 010 1.972l-11.54 6.347a1.125 1.125 0 01-1.667-.986V5.653z" />
+                      </svg>
+                      {t('learn.newSessionModal.startBtn')}
+                    </>
+                  )}
                 </Button>
               </div>
 

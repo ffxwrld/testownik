@@ -30,7 +30,7 @@ interface UseTestEngineProps {
 }
 
 const FEEDBACK_DELAY_MS = 150;
-const ANSWER_KEYS = ['1', '2', '3', '4', '5', '6'];
+const ANSWER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
 export function useTestEngine({
   session,
@@ -128,7 +128,7 @@ export function useTestEngine({
   const shuffledOrder = session.shuffledAnswerOrder;
 
   const correctOriginalIndices: number[] = currentQuestion
-    ? (currentQuestion.correctAnswerIndices ?? [currentQuestion.correctAnswerIndex])
+    ? (currentQuestion.correctAnswerIndices ?? (currentQuestion.correctAnswerIndex !== undefined && currentQuestion.correctAnswerIndex >= 0 ? [currentQuestion.correctAnswerIndex] : []))
     : [];
 
   const isMultiAnswer = correctOriginalIndices.length > 1;
@@ -177,22 +177,27 @@ export function useTestEngine({
       if (feedback !== null || isTransitioning || !currentQuestion) return;
 
       const isSkip = chosenIndices.length === 0;
+      const isNoneCorrectQuestion = correctShuffledIndices.length === 0;
 
-      const allSelectedCorrect = !isSkip && chosenIndices.every(si =>
-        correctShuffledIndices.includes(si)
-      );
-      const allCorrectSelected = !isSkip && correctShuffledIndices.every(ci =>
-        chosenIndices.includes(ci)
-      );
-      const isCorrect = !isSkip && allSelectedCorrect && allCorrectSelected;
+      let isCorrect = false;
+      if (isNoneCorrectQuestion) {
+        // When question has no correct answers, choosing 0 answers is the correct response!
+        isCorrect = chosenIndices.length === 0;
+      } else {
+        const allSelectedCorrect = !isSkip && chosenIndices.every(si =>
+          correctShuffledIndices.includes(si)
+        );
+        const allCorrectSelected = !isSkip && correctShuffledIndices.every(ci =>
+          chosenIndices.includes(ci)
+        );
+        isCorrect = allSelectedCorrect && allCorrectSelected;
+      }
 
-      if (!isSkip) {
-        if (isCorrect) {
-          playCorrectSound();
-        } else {
-          playWrongSound();
-          setShakeKey(k => k + 1);
-        }
+      if (isCorrect) {
+        playCorrectSound();
+      } else {
+        playWrongSound();
+        setShakeKey(k => k + 1);
       }
 
       if (isCorrect) {
@@ -256,9 +261,9 @@ export function useTestEngine({
   );
 
   const handleConfirm = useCallback(() => {
-    if (instantMode && selectedIndices.length === 0) return;
+    if (instantMode && selectedIndices.length === 0 && correctShuffledIndices.length > 0) return;
     evaluateAnswer(selectedIndices);
-  }, [instantMode, evaluateAnswer, selectedIndices]);
+  }, [instantMode, evaluateAnswer, selectedIndices, correctShuffledIndices]);
 
   const handleToggleAnswer = useCallback(
     (shuffledIndex: number) => {

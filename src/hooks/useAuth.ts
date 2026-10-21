@@ -1,11 +1,44 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Session, User } from '@supabase/supabase-js';
+import { toast } from 'sonner';
+import i18n from '../i18n/config';
 
 let currentSession: Session | null = null;
 let currentUser: User | null = null;
 let isInitialized = false;
 const listeners = new Set<() => void>();
+
+function checkEmailConfirmationRedirect(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash || '';
+  const search = window.location.search || '';
+  
+  return (
+    hash.includes('access_token=') ||
+    search.includes('code=') ||
+    hash.includes('type=signup') ||
+    hash.includes('type=magiclink') ||
+    hash.includes('type=email_change') ||
+    hash.includes('type=recovery')
+  );
+}
+
+let pendingEmailConfirmationToast = checkEmailConfirmationRedirect();
+
+function triggerEmailConfirmedToast() {
+  if (!pendingEmailConfirmationToast) return;
+  pendingEmailConfirmationToast = false;
+  try {
+    const cleanPath = window.location.pathname;
+    window.history.replaceState(null, '', cleanPath);
+  } catch {}
+
+  toast.success(i18n.t('auth.emailConfirmed', 'Adres e-mail został pomyślnie potwierdzony!'), {
+    description: i18n.t('auth.emailConfirmedDesc', 'Zalogowano pomyślnie. Witaj w aplikacji!'),
+    id: 'email-confirmed-toast'
+  });
+}
 
 function notifyAuthListeners() {
   listeners.forEach((listener) => {
@@ -32,13 +65,19 @@ function updateGlobalAuth(session: Session | null) {
 }
 
 // Global listener for auth state changes
-supabase.auth.onAuthStateChange((_event, session) => {
+supabase.auth.onAuthStateChange((event, session) => {
   updateGlobalAuth(session);
+  if (session && (event === 'SIGNED_IN' || event === 'USER_UPDATED')) {
+    triggerEmailConfirmedToast();
+  }
 });
 
 // Initial session check at module load
 supabase.auth.getSession().then(async ({ data: { session } }) => {
   updateGlobalAuth(session);
+  if (session) {
+    triggerEmailConfirmedToast();
+  }
   if (session?.user && !session.user.email) {
     try {
       const { data } = await supabase.auth.getUser();

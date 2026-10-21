@@ -1,7 +1,8 @@
 import { type FC, ReactNode, memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Stack, WarningCircle, FileText } from '@phosphor-icons/react';
+import { Stack, WarningCircle, FileText, CheckCircle } from '@phosphor-icons/react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { cn } from '../../utils/cn';
 import { Badge } from '../ui/Badge';
 import { Card } from '../ui/Card';
 import { MarkdownRenderer } from '../MarkdownRenderer';
@@ -23,7 +24,7 @@ interface QuestionCardProps {
   hideNavigationHints?: boolean;
 }
 
-const ANSWER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const ANSWER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
 const QuestionCardComponent: FC<QuestionCardProps> = ({
   questionKey,
@@ -92,7 +93,7 @@ const QuestionCardComponent: FC<QuestionCardProps> = ({
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
               </motion.svg>
             ) : (
-              ANSWER_KEYS[shuffledIdx]
+              ANSWER_KEYS[shuffledIdx] || (shuffledIdx + 1)
             )}
           </div>
         );
@@ -113,7 +114,7 @@ const QuestionCardComponent: FC<QuestionCardProps> = ({
                 className="w-2.5 h-2.5 rounded-full bg-primary-500 shadow-xs"
               />
             ) : (
-              ANSWER_KEYS[shuffledIdx]
+              ANSWER_KEYS[shuffledIdx] || (shuffledIdx + 1)
             )}
           </div>
         );
@@ -214,6 +215,26 @@ const QuestionCardComponent: FC<QuestionCardProps> = ({
                 />
               </div>
             </div>
+
+            {feedback !== null && feedback.correctShuffledIndices.length === 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className={cn(
+                  "mx-6 mb-4 p-3.5 rounded-xl border text-xs font-semibold flex items-center gap-2.5",
+                  feedback.state === 'correct'
+                    ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300"
+                    : "bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-300"
+                )}
+              >
+                <CheckCircle className="w-4 h-4 shrink-0" weight="bold" />
+                <span>
+                  {feedback.state === 'correct'
+                    ? 'Brawo! Żadna z podanych odpowiedzi nie była poprawna (pytanie poprawnie pominięte).'
+                    : 'Błąd! Żadna z podanych odpowiedzi nie była poprawna — należało pominąć to pytanie.'}
+                </span>
+              </motion.div>
+            )}
             
             <div className="px-6 pb-6 md:px-8 md:pb-8 space-y-3">
               {shuffledOrder.map((originalIdx, shuffledIdx) => {

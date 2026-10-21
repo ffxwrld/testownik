@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { toast } from 'sonner';
+import { useTranslation } from 'react-i18next';
 import { supabase } from '../lib/supabase';
 import { WebRTCManager } from '../utils/webrtc';
 import { useProfile } from './useProfile';
@@ -129,12 +130,18 @@ function clearStoredMultiplayerSession(): void {
 }
 
 export const useMultiplayer = () => {
+  const { t } = useTranslation();
   const { profile } = useProfile();
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
   const playersRef = useRef<Player[]>([]);
   playersRef.current = players;
   const [isHost, setIsHost] = useState(false);
+  const isHostRef = useRef(false);
+  const updateIsHost = useCallback((val: boolean) => {
+    isHostRef.current = val;
+    setIsHost(val);
+  }, []);
   const [isSendingPackage, setIsSendingPackage] = useState(false);
   const [rematchEventCount, setRematchEventCount] = useState(0);
   const [returnToLobbyCount, setReturnToLobbyCount] = useState(0);
@@ -196,6 +203,7 @@ export const useMultiplayer = () => {
 
   const cleanup = useCallback(() => {
     clearStoredMultiplayerSession();
+    updateIsHost(false);
     if (channelRef.current) {
       supabase.removeChannel(channelRef.current);
       channelRef.current = null;
@@ -349,7 +357,7 @@ export const useMultiplayer = () => {
     cleanup();
     if (!profile) return;
     
-    setIsHost(hostMode);
+    updateIsHost(hostMode);
     setRoomCode(code);
     setStoredMultiplayerSession({ roomCode: code, isHost: hostMode, raceStarted: false });
     
@@ -397,7 +405,52 @@ export const useMultiplayer = () => {
           return presentPlayers;
         });
 
-        if (hostMode) {
+        // ── Host Migration Check ──────────────────────────────────────
+        const activeHost = presentPlayers.find(p => p.isHost && p.status !== 'disconnected');
+        if (!activeHost && presentPlayers.length > 0) {
+          // Deterministic election: pick the player with lexicographically lowest userId
+          const sorted = [...presentPlayers]
+            .filter(p => p.status !== 'disconnected')
+            .sort((a, b) => a.userId.localeCompare(b.userId));
+          const electedHost = sorted[0];
+
+          if (electedHost && electedHost.userId === profile.id && !isHostRef.current) {
+            updateIsHost(true);
+            setStoredMultiplayerSession({ roomCode: code, isHost: true, raceStarted: raceStartedRef.current, gameMode: gameModeRef.current });
+
+            channel.track({
+              userId: profile.id,
+              username: profile.username,
+              avatarUrl: profile.avatar_url,
+              isHost: true,
+              status: 'joined',
+              progress: 0
+            });
+
+            channel.send({
+              type: 'broadcast',
+              event: 'host_migrated',
+              payload: { newHostId: profile.id, newHostUsername: profile.username }
+            });
+
+            toast.success(t('multiplayer.lobby.youAreHostNow', 'Gospodarz opuścił pokój. Zostałeś nowym gospodarzem!'));
+
+            sorted.forEach(async (p) => {
+              if (p.userId !== profile.id && !peersRef.current.has(p.userId)) {
+                addLog(`Nowy gospodarz - inicjalizacja WebRTC dla: ${p.userId}`);
+                const manager = initWebRTCForPeer(p.userId);
+                const offer = await manager.createOffer();
+                channel.send({
+                  type: 'broadcast',
+                  event: 'signaling',
+                  payload: { target: p.userId, sender: profile.id, type: 'offer', offer }
+                });
+              }
+            });
+          }
+        }
+
+        if (isHostRef.current) {
           presentPlayers.forEach(async (p) => {
             if (p.userId !== profile.id && !peersRef.current.has(p.userId)) {
               addLog(`Inicjalizacja WebRTC dla: ${p.userId}`);
@@ -432,8 +485,22 @@ export const useMultiplayer = () => {
           return p;
         }));
       })
+      .on('broadcast', { event: 'host_migrated' }, ({ payload }: { payload: { newHostId: string; newHostUsername: string } }) => {
+        const amINewHost = payload.newHostId === profile.id;
+        updateIsHost(amINewHost);
+        setStoredMultiplayerSession({ roomCode: code, isHost: amINewHost, raceStarted: raceStartedRef.current, gameMode: gameModeRef.current });
+
+        if (!amINewHost) {
+          toast.info(t('multiplayer.lobby.newHostNotification', 'Host opuścił pokój. Nowym gospodarzem jest {{username}}.', { username: payload.newHostUsername }));
+        }
+
+        setPlayers(prev => prev.map(p => ({
+          ...p,
+          isHost: p.userId === payload.newHostId
+        })));
+      })
       .on('broadcast', { event: 'request_offer' }, async ({ payload }: { payload: { sender: string } }) => {
-        if (!hostMode || payload.sender === profile.id) return;
+        if (!isHostRef.current || payload.sender === profile.id) return;
         addLog(`Otrzymano prośbę o ofertę od: ${payload.sender}`);
         const existing = peersRef.current.get(payload.sender);
         if (existing) {
@@ -538,7 +605,7 @@ export const useMultiplayer = () => {
         }
       })
       .on('broadcast', { event: 'tug_pull' }, ({ payload }: { payload: TugPullPayload }) => {
-        if (hostMode) {
+        if (isHostRef.current) {
           const current = tugStateRef.current;
           if (current.winner) return;
           const newPos = Math.max(-100, Math.min(100, current.ropePosition + payload.delta));
@@ -581,7 +648,7 @@ export const useMultiplayer = () => {
           pokerStateRef.current = updated;
           return updated;
         });
-        if (hostMode) {
+        if (isHostRef.current) {
           const current = pokerStateRef.current;
           if (current.phase === 'wager') {
             const nextWagers = { ...current.wagers, [payload.userId]: payload.amount };
@@ -616,7 +683,7 @@ export const useMultiplayer = () => {
           pokerStateRef.current = updated;
           return updated;
         });
-        if (hostMode) {
+        if (isHostRef.current) {
           pokerAnswersCorrectRef.current[payload.userId] = payload.isCorrect;
           const current = pokerStateRef.current;
           if (current.phase === 'answering') {
@@ -659,12 +726,12 @@ export const useMultiplayer = () => {
       .on('broadcast', { event: 'start_race' }, () => {
         setRaceStarted(true);
         raceStartedRef.current = true;
-        setStoredMultiplayerSession({ roomCode: code, isHost: hostMode, raceStarted: true, gameMode: gameModeRef.current });
+        setStoredMultiplayerSession({ roomCode: code, isHost: isHostRef.current, raceStarted: true, gameMode: gameModeRef.current });
       })
       .on('broadcast', { event: 'reset_race' }, () => {
         setRaceStarted(false);
         raceStartedRef.current = false;
-        setStoredMultiplayerSession({ roomCode: code, isHost: hostMode, raceStarted: false, gameMode: gameModeRef.current });
+        setStoredMultiplayerSession({ roomCode: code, isHost: isHostRef.current, raceStarted: false, gameMode: gameModeRef.current });
         setReceivedFile(null);
         if (tugTimerRef.current) {
           clearInterval(tugTimerRef.current);
@@ -707,7 +774,7 @@ export const useMultiplayer = () => {
       .on('broadcast', { event: 'return_to_lobby' }, () => {
         setRaceStarted(false);
         raceStartedRef.current = false;
-        setStoredMultiplayerSession({ roomCode: code, isHost: hostMode, raceStarted: false, gameMode: gameModeRef.current });
+        setStoredMultiplayerSession({ roomCode: code, isHost: isHostRef.current, raceStarted: false, gameMode: gameModeRef.current });
         setReceivedFile(null);
         if (tugTimerRef.current) {
           clearInterval(tugTimerRef.current);

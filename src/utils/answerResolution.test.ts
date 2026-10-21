@@ -96,4 +96,45 @@ describe('answer resolution and shuffled mapping', () => {
                              correctShuffledIndices.every(ci => partialSelection.includes(ci));
     expect(isPartialCorrect).toBe(false);
   });
+
+  it('correctly handles questions where all answers are false (0 correct answers)', () => {
+    const zeroCorrectQuestion: Question = {
+      id: 'q-zero',
+      sourceFile: 'zero.txt',
+      text: 'Żadna nie jest poprawna:',
+      answers: [
+        { id: 'ans-0', text: 'Fałsz 0', isCorrect: false },
+        { id: 'ans-1', text: 'Fałsz 1', isCorrect: false },
+        { id: 'ans-2', text: 'Fałsz 2', isCorrect: false },
+      ],
+      correctAnswerIndices: [],
+    };
+
+    const shuffledOrder = [1, 2, 0];
+    const correctShuffledIndices = zeroCorrectQuestion.correctAnswerIndices.map(origIdx =>
+      findShuffledPosition(shuffledOrder, origIdx)
+    );
+
+    expect(correctShuffledIndices).toEqual([]);
+
+    // If user selects nothing (skips), it should be evaluated as correct!
+    const userSelectionEmpty: number[] = [];
+    const isNoneCorrectQuestion = correctShuffledIndices.length === 0;
+    const isCorrectOnEmpty = isNoneCorrectQuestion
+      ? userSelectionEmpty.length === 0
+      : (userSelectionEmpty.length > 0 &&
+         userSelectionEmpty.every(si => correctShuffledIndices.includes(si)) &&
+         correctShuffledIndices.every(ci => userSelectionEmpty.includes(ci)));
+    expect(isCorrectOnEmpty).toBe(true);
+
+    // If user selects any option, it should be evaluated as wrong!
+    const userSelectionWithAnswer = [0];
+    const isCorrectOnSelection = isNoneCorrectQuestion
+      ? userSelectionWithAnswer.length === 0
+      : (userSelectionWithAnswer.length > 0 &&
+         userSelectionWithAnswer.every(si => correctShuffledIndices.includes(si)) &&
+         correctShuffledIndices.every(ci => userSelectionWithAnswer.includes(ci)));
+    expect(isCorrectOnSelection).toBe(false);
+  });
 });
+

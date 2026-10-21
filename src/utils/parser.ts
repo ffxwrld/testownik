@@ -27,9 +27,6 @@ export function decodeMask(maskLine: string): DecodedMask {
   for (let i = 0; i < digits.length; i++) {
     if (digits[i] === '1') indices.push(i);
   }
-  if (indices.length === 0) {
-    throw new Error(`No '1' found in mask: "${maskLine}"`);
-  }
   return { indices, digits };
 }
 
@@ -93,13 +90,20 @@ export function parseQuestionFile(
     return null;
   }
 
-  const maxIndex = Math.max(...correctIndices);
-  if (maxIndex >= answerTexts.length) {
-    console.warn(
-      `Skipping file "${filename}": correct index ${maxIndex} out of range ` +
-        `(only ${answerTexts.length} answers)`
-    );
+  if (digits.length > 10) {
+    console.warn(`Skipping file "${filename}": too many answers (max 10, found ${digits.length})`);
     return null;
+  }
+
+  if (correctIndices.length > 0) {
+    const maxIndex = Math.max(...correctIndices);
+    if (maxIndex >= answerTexts.length) {
+      console.warn(
+        `Skipping file "${filename}": correct index ${maxIndex} out of range ` +
+          `(only ${answerTexts.length} answers)`
+      );
+      return null;
+    }
   }
 
   const answers: Answer[] = answerTexts.map((text, i) => ({
@@ -115,7 +119,7 @@ export function parseQuestionFile(
     sourceFile: filename,
     text: questionText,
     answers,
-    correctAnswerIndex: correctIndices[0], // legacy: first correct
+    correctAnswerIndex: correctIndices[0] ?? -1,
     correctAnswerIndices: correctIndices,
   };
 }

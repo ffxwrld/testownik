@@ -33,9 +33,31 @@ export const CreatorView: FC<CreatorViewProps> = ({
     initialQuestions, initialBaseName, initialImageNames, sourceSessionId
   );
 
-  const handleExportZip = useCallback(async () => {
+  const validateQuestions = useCallback((): boolean => {
     if (engine.questions.length === 0) {
-      toast.error(t('creator.noQuestionsToExport'));
+      toast.error(t('creator.noQuestionsToExport', 'Baza musi zawierać co najmniej jedno pytanie.'));
+      return false;
+    }
+    for (let i = 0; i < engine.questions.length; i++) {
+      const q = engine.questions[i];
+      if (!q.text.trim()) {
+        toast.error(`Pytanie ${i + 1} nie posiada treści.`);
+        return false;
+      }
+      if (q.answers.length < 2) {
+        toast.error(`Pytanie ${i + 1} musi mieć co najmniej 2 warianty odpowiedzi.`);
+        return false;
+      }
+      if (q.answers.some(a => !a.text.trim())) {
+        toast.error(`Pytanie ${i + 1} zawiera puste warianty odpowiedzi.`);
+        return false;
+      }
+    }
+    return true;
+  }, [engine.questions, t]);
+
+  const handleExportZip = useCallback(async () => {
+    if (!validateQuestions()) {
       return;
     }
 
@@ -128,6 +150,7 @@ export const CreatorView: FC<CreatorViewProps> = ({
       <CreatorHeader 
         onQuit={handleRequestQuit} 
         onSaveClick={() => {
+          if (!validateQuestions()) return;
           if (engine.savePromptName.trim()) {
             onSaveToTestownik(engine.questions, engine.savePromptName.trim(), engine.images, Array.from(engine.existingImages), engine.sourceSessionId);
           } else {
@@ -227,6 +250,7 @@ export const CreatorView: FC<CreatorViewProps> = ({
               onChange={e => engine.setSavePromptName(e.target.value)}
               onKeyDown={e => {
                 if (e.key === 'Enter' && engine.savePromptName.trim()) {
+                  if (!validateQuestions()) return;
                   onSaveToTestownik(engine.questions, engine.savePromptName.trim(), engine.images, Array.from(engine.existingImages), engine.sourceSessionId);
                   engine.setShowSavePrompt(false);
                 }
@@ -240,6 +264,7 @@ export const CreatorView: FC<CreatorViewProps> = ({
               </Button>
               <Button variant="primary" onClick={() => {
                 if (engine.savePromptName.trim()) {
+                  if (!validateQuestions()) return;
                   onSaveToTestownik(engine.questions, engine.savePromptName.trim(), engine.images, Array.from(engine.existingImages), engine.sourceSessionId);
                   engine.setShowSavePrompt(false);
                 }

@@ -1,12 +1,15 @@
 import { FC, ReactNode, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { SquaresFour, Lightning, GameController, Calendar, User } from '@phosphor-icons/react';
+import { SquaresFour, Lightning, GameController, Calendar, User, LockKey } from '@phosphor-icons/react';
+import { toast } from 'sonner';
 
 import { useLocation } from 'wouter';
 import logo from '../../assets/logo.png';
 import { useProfile } from '../../hooks/useProfile';
 import { useUserStats, calculateLevel } from '../../hooks/useUserStats';
+import { useMultiplayerContext } from '../../contexts/MultiplayerContext';
+import { cn } from '../../utils/cn';
 
 import { AppPhase } from '../../hooks/useAppOrchestrator';
 
@@ -23,7 +26,17 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
   const { t } = useTranslation();
   const { profile } = useProfile();
   const { stats } = useUserStats();
+  const { roomCode } = useMultiplayerContext();
+  const isInRoom = Boolean(roomCode);
   const mainRef = useRef<HTMLElement>(null);
+
+  const handleTabClick = (target: MainLayoutNavTarget) => {
+    if (isInRoom && target !== 'multiplayer') {
+      toast.warning(t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.'));
+      return;
+    }
+    onNavigate?.(target);
+  };
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0, behavior: 'instant' });
@@ -71,16 +84,22 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
 
   const renderTab = (tab: { id: MainLayoutNavTarget; icon: React.ReactNode; label: string }) => {
     const isActive = currentPhase === tab.id;
+    const isLocked = isInRoom && tab.id !== 'multiplayer';
+
     return (
       <motion.button
-        whileTap={{ scale: 0.96 }}
+        whileTap={isLocked ? undefined : { scale: 0.96 }}
         key={tab.id}
-        onClick={() => onNavigate?.(tab.id)}
-        className={`relative flex items-center gap-4 px-4 py-3 rounded-xl transition-colors font-semibold z-10 ${
+        onClick={() => handleTabClick(tab.id)}
+        title={isLocked ? t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.') : undefined}
+        className={cn(
+          "relative flex items-center gap-4 px-4 py-3 rounded-xl transition-colors font-semibold z-10",
           isActive 
             ? 'text-primary-700 dark:text-primary-300' 
-            : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100/50 hover:text-zinc-900 dark:hover:bg-zinc-800/50 dark:hover:text-zinc-100'
-        }`}
+            : isLocked
+            ? 'text-zinc-400/60 dark:text-zinc-500/60 cursor-not-allowed hover:bg-transparent'
+            : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100/50 hover:text-zinc-900 dark:hover:bg-zinc-800/50 dark:hover:text-zinc-100 cursor-pointer'
+        )}
       >
         {isActive && (
           <motion.div
@@ -91,6 +110,9 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
         )}
         <span className="text-xl opacity-80 grayscale">{tab.icon}</span>
         <span className="text-sm tracking-wide">{tab.label}</span>
+        {isLocked && (
+          <LockKey className="w-4 h-4 ml-auto text-zinc-400/80 dark:text-zinc-500/80" weight="bold" />
+        )}
       </motion.button>
     );
   };
@@ -118,12 +140,15 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
         <div className="flex-none pt-4 border-t border-zinc-200/50 dark:border-zinc-800/50">
           {/* User Profile / Settings Snippet */}
           <div 
-            className={`flex items-center gap-3 px-2 py-3 rounded-xl hover:bg-zinc-100/50 dark:hover:bg-zinc-800/50 transition cursor-pointer shrink-0 ${
+            className={cn(
+              "flex items-center gap-3 px-2 py-3 rounded-xl transition shrink-0",
+              isInRoom ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-zinc-100/50 dark:hover:bg-zinc-800/50",
               currentPhase === 'profile' 
                 ? 'bg-zinc-100 dark:bg-zinc-800/80 shadow-sm border border-zinc-200/50 dark:border-zinc-700/50' 
                 : 'border border-transparent'
-            }`}
-            onClick={() => onNavigate?.('profile')}
+            )}
+            onClick={() => handleTabClick('profile')}
+            title={isInRoom ? t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.') : undefined}
           >
             {profile ? (
               <>
@@ -133,11 +158,11 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
                 >
                   {profile.username.charAt(0).toUpperCase()}
                 </div>
-                <div className="flex flex-col overflow-hidden">
+                <div className="flex flex-col overflow-hidden min-w-0 flex-1">
                   <span className="text-sm font-bold text-zinc-900 dark:text-zinc-50 truncate">
                     {profile.username}
                   </span>
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium truncate">
                     {t('nav.level', 'Poz.')} {levelInfo.level} • {stats?.total_xp || 0} XP
                   </span>
                 </div>
@@ -147,15 +172,18 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
                 <div className="w-10 h-10 rounded-full flex items-center justify-center text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shrink-0">
                   <User className="w-5 h-5" />
                 </div>
-                <div className="flex flex-col overflow-hidden">
+                <div className="flex flex-col overflow-hidden min-w-0 flex-1">
                   <span className="text-sm font-bold text-zinc-900 dark:text-zinc-50 truncate">
                     {t('auth.login', 'Zaloguj się')}
                   </span>
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium truncate">
                     {t('nav.settings', 'Ustawienia i profil')}
                   </span>
                 </div>
               </>
+            )}
+            {isInRoom && (
+              <LockKey className="w-4 h-4 text-zinc-400/80 dark:text-zinc-500/80 shrink-0 ml-auto" weight="bold" />
             )}
           </div>
         </div>
@@ -174,18 +202,22 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
         >
           {mobileTabs.map(tab => {
             const isActive = currentPhase === tab.id;
+            const isLocked = isInRoom && tab.id !== 'multiplayer';
             return (
               <motion.button
                 key={tab.id}
-                whileTap={{ scale: 0.9 }}
-                onClick={() => onNavigate?.(tab.id)}
+                whileTap={isLocked ? undefined : { scale: 0.9 }}
+                onClick={() => handleTabClick(tab.id)}
                 aria-label={tab.label}
-                title={tab.label}
-                className={`relative flex items-center justify-center w-11 h-11 rounded-full transition-colors duration-200 select-none cursor-pointer ${
+                title={isLocked ? t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.') : tab.label}
+                className={cn(
+                  "relative flex items-center justify-center w-11 h-11 rounded-full transition-colors duration-200 select-none",
                   isActive
-                    ? 'text-primary-600 dark:text-primary-400'
-                    : 'text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'
-                }`}
+                    ? 'text-primary-600 dark:text-primary-400 cursor-pointer'
+                    : isLocked
+                    ? 'text-zinc-300 dark:text-zinc-600 cursor-not-allowed'
+                    : 'text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 cursor-pointer'
+                )}
               >
                 {isActive && (
                   <motion.div
@@ -197,6 +229,11 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
                 <span className={`shrink-0 [&>svg]:w-5 [&>svg]:h-5 transition-transform duration-200 ${isActive ? 'scale-110' : 'opacity-85'}`}>
                   {tab.icon}
                 </span>
+                {isLocked && (
+                  <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center border border-zinc-300 dark:border-zinc-700">
+                    <LockKey className="w-2.5 h-2.5 text-zinc-500 dark:text-zinc-400" weight="bold" />
+                  </span>
+                )}
               </motion.button>
             );
           })}

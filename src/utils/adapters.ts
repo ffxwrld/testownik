@@ -46,7 +46,7 @@ export function mapEditingFormatToQuestions(editingQuestions: EditingQuestion[])
         text: a.text, 
         isCorrect: a.isCorrect 
       })),
-      correctAnswerIndex: correctIndices[0] ?? 0,
+      correctAnswerIndex: correctIndices[0] ?? -1,
       correctAnswerIndices: correctIndices
     };
   });

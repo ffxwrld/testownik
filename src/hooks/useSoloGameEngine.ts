@@ -117,10 +117,10 @@ export function useSoloGameEngine({
 
   const correctOriginalIndices = useMemo(() => {
     if (!currentQuestion) return [];
-    if (currentQuestion.correctAnswerIndices && currentQuestion.correctAnswerIndices.length > 0) {
+    if (currentQuestion.correctAnswerIndices) {
       return currentQuestion.correctAnswerIndices;
     }
-    if (currentQuestion.correctAnswerIndex !== undefined) {
+    if (currentQuestion.correctAnswerIndex !== undefined && currentQuestion.correctAnswerIndex >= 0) {
       return [currentQuestion.correctAnswerIndex];
     }
     return currentQuestion.answers
@@ -282,9 +282,12 @@ export function useSoloGameEngine({
     }
 
     const isSkip = chosenIndices.length === 0;
-    const allSelectedCorrect = !isSkip && chosenIndices.every(si => correctShuffledIndices.includes(si));
-    const allCorrectSelected = !isSkip && correctShuffledIndices.every(ci => chosenIndices.includes(ci));
-    const isCorrect = !isSkip && allSelectedCorrect && allCorrectSelected;
+    const isNoneCorrectQuestion = correctShuffledIndices.length === 0;
+    const isCorrect = isNoneCorrectQuestion
+      ? isSkip
+      : (!isSkip &&
+         chosenIndices.every(si => correctShuffledIndices.includes(si)) &&
+         correctShuffledIndices.every(ci => chosenIndices.includes(ci)));
 
     setTotalAnswered(t => t + 1);
 
@@ -483,7 +486,7 @@ export function useSoloGameEngine({
         return;
       }
 
-      const answerKeys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+      const answerKeys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
       const idx = answerKeys.indexOf(e.key);
       if (
         idx !== -1 &&

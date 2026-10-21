@@ -77,7 +77,52 @@ export async function parseMagicText(text: string): Promise<ParseResult> {
     return { questions: aiQuestions, title: 'Import z notatek' };
   }
 
-  return { questions: [], error: 'Nie udało się rozpoznać formatu. Skopiuj tekst prosto z Quizleta (Kopiuj listę) lub użyj formatu: Pytanie [TAB] Odpowiedź' };
+  // 4. Wykrywanie par termin-definicja (np. "pojęcie - definicja", "pojęcie: definicja", "pojęcie; definicja")
+  const pairedQuestions = parseDelimitedPairs(text);
+  if (pairedQuestions.length > 0) {
+    return { questions: pairedQuestions, title: 'Import (Fiszki)' };
+  }
+
+  return { questions: [], error: 'Nie udało się rozpoznać formatu. Wpisz fiszki w formacie: Pojęcie - Definicja lub skopiuj z Quizleta.' };
+}
+
+function parseDelimitedPairs(text: string): Question[] {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  if (lines.length === 0) return [];
+
+  const candidateSeparators = [' – ', ' — ', ' - ', ';', ' : ', ':', '=', '-'];
+  
+  for (const sep of candidateSeparators) {
+    let matchedLines = 0;
+    const questions: Question[] = [];
+
+    for (const line of lines) {
+      const idx = line.indexOf(sep);
+      if (idx > 0 && idx < line.length - sep.length) {
+        const term = line.substring(0, idx).trim();
+        const def = line.substring(idx + sep.length).trim();
+        if (term && def) {
+          matchedLines++;
+          questions.push({
+            id: generateId(),
+            sourceFile: 'magic_paste',
+            text: term,
+            correctAnswerIndices: [0],
+            answers: [
+              { id: generateId(), text: def, isCorrect: true }
+            ]
+          });
+        }
+      }
+    }
+
+    // Jeśli co najmniej połowa linii lub minimum 1 linia przy 1-2 linijkach pasuje
+    if (questions.length > 0 && (questions.length >= lines.length * 0.5 || questions.length === lines.length)) {
+      return questions;
+    }
+  }
+
+  return [];
 }
 
 function generateId(): string {
@@ -150,7 +195,12 @@ function parseAiNumberedText(text: string): Question[] {
   // b) bar
   // lub z zaznaczeniem * poprawna
   
-  const blocks = text.split(/(?:\n|^)\d+\.\s/).filter(Boolean);
+  // Wymagaj obecności faktycznej numeracji pytań (np. 1. lub 1))
+  if (!/(?:^|\n)\s*\d+[\.)]\s+/.test(text)) {
+    return [];
+  }
+
+  const blocks = text.split(/(?:\n|^)\d+[\.)]\s+/).filter(Boolean);
   const questions: Question[] = [];
 
   for (const block of blocks) {

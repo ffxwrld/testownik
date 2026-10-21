@@ -284,6 +284,14 @@ export function useAppOrchestrator() {
     }
   }, [returnToLobbyCount, roomCode, setPhase]);
 
+  // Lock navigation to multiplayer views when connected to a multiplayer room
+  useEffect(() => {
+    if (roomCode && !['multiplayer', 'test', 'summary'].includes(displayPhase)) {
+      toast.warning(t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.'));
+      setPhase('multiplayer');
+    }
+  }, [roomCode, displayPhase, setPhase, t]);
+
   const handleResumeSession = useCallback(
     async (sessionId: string) => {
       const saved = await loadSession(sessionId);
