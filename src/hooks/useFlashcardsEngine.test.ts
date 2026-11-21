@@ -151,4 +151,26 @@ describe('useFlashcardsEngine', () => {
     expect(result.current.isFlipped).toBe(false);
     expect(result.current.state.isFinished).toBe(false);
   });
+
+  it('resumes session when session.done already contains mastered questions', () => {
+    const resumedSession = buildInitialSession(mockQuestions, 1, 'Resumed');
+    resumedSession.done = ['fc-1'];
+    const { result } = renderHook(() => useFlashcardsEngine(resumedSession, 'sess-resumed'));
+
+    expect(result.current.state.masteredIds.has('fc-1')).toBe(true);
+    expect(result.current.state.questions.length).toBe(1);
+    expect(result.current.currentQuestion?.id).toBe('fc-2');
+  });
+
+  it('persists session.done and totalFirstCorrect when markKnown is called', () => {
+    const sessionToPersist = buildInitialSession(mockQuestions, 1, 'Persist test');
+    const { result } = renderHook(() => useFlashcardsEngine(sessionToPersist, 'sess-123'));
+
+    act(() => {
+      result.current.markKnown();
+    });
+
+    expect(sessionToPersist.done.length).toBe(1);
+    expect(sessionToPersist.totalFirstCorrect).toBe(1);
+  });
 });

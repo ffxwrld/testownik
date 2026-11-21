@@ -8,6 +8,11 @@ import { MultiplayerProvider } from "./contexts/MultiplayerContext";
 import { IconContext } from "@phosphor-icons/react";
 import "./i18n/config";
 
+// Mark Electron macOS environment for titlebar & safe area adjustments
+if (typeof window !== 'undefined' && window.electron?.isMac) {
+  document.documentElement.classList.add('electron-mac');
+}
+
 // Prevent default drag and drop behavior globally (Electron security practice)
 window.addEventListener('dragover', (e) => e.preventDefault(), false);
 window.addEventListener('drop', (e) => e.preventDefault(), false);

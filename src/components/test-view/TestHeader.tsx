@@ -61,8 +61,8 @@ export const TestHeader: FC<TestHeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-20 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 shadow-sm dark:shadow-zinc-900">
-      <div className="w-full max-w-5xl mx-auto px-4 md:px-8 py-2.5 sm:py-3">
+    <header className="sticky top-0 z-20 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 shadow-sm dark:shadow-zinc-900 electron-drag">
+      <div className="w-full max-w-5xl mx-auto px-4 md:px-8 py-2.5 sm:py-3 [.electron-mac_&]:pl-20 md:[.electron-mac_&]:pl-24">
         <div className={cn("flex items-center justify-between gap-2 sm:gap-4", (!hideProgressBar || Boolean(children)) && "mb-2")}>
           <div className="flex items-center gap-2">
             {confirmQuit ? (

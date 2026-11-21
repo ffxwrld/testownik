@@ -313,3 +313,26 @@ html.dark .katex-display::-webkit-scrollbar-thumb {
     font-size: 1em;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Electron macOS Window Dragging & Safe Areas
+───────────────────────────────────────────────────────────────────────────── */
+
+.electron-drag {
+  -webkit-app-region: drag;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.electron-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+html.electron-mac input,
+html.electron-mac textarea,
+html.electron-mac select,
+html.electron-mac button,
+html.electron-mac a {
+  -webkit-app-region: no-drag;
+}
+

@@ -1,1 +1,0 @@
-declare const contextBridge: any;

@@ -125,13 +125,16 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
         
         {/* Scrollable top area */}
         <div className="flex-1 overflow-y-auto hide-scrollbar flex flex-col pb-4">
-          <div className="flex items-center gap-3 mb-10 mt-2 px-2 shrink-0">
-            <img src={logo} alt="Logo" className="w-8 h-8 drop-shadow-md" />
-            <span className="font-bold text-xl tracking-tight text-zinc-900 dark:text-zinc-50">Testownik</span>
+          {/* macOS Electron window drag area & traffic lights offset */}
+          <div className="hidden [.electron-mac_&]:block h-8 w-full electron-drag shrink-0 select-none" />
+
+          <div className="flex items-center gap-3 mb-8 mt-2 px-2 shrink-0 electron-drag">
+            <img src={logo} alt="Logo" className="w-8 h-8 drop-shadow-md pointer-events-none select-none" />
+            <span className="font-bold text-xl tracking-tight text-zinc-900 dark:text-zinc-50 select-none">Testownik</span>
           </div>
           
           {/* Main navigation tabs */}
-          <div className="flex flex-col gap-1.5 shrink-0">
+          <div className="flex flex-col gap-1.5 shrink-0 electron-no-drag">
             {mainTabs.map(renderTab)}
           </div>
         </div>
@@ -189,8 +192,14 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
         </div>
       </nav>
 
+      {/* macOS Electron window drag strip across the top of main content */}
+      <div 
+        className="hidden [.electron-mac_&]:block fixed top-0 left-0 md:left-64 right-0 h-9 z-20 electron-drag pointer-events-auto select-none" 
+        aria-hidden="true"
+      />
+
       {/* Main Content Area — offset by sidebar width on desktop */}
-      <main ref={mainRef} className="flex-1 md:ml-64 overflow-y-auto relative pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0 hide-scrollbar h-full">
+      <main ref={mainRef} className="flex-1 md:ml-64 flex flex-col min-h-0 overflow-y-auto relative [.electron-mac_&]:pt-6 md:[.electron-mac_&]:pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-0 hide-scrollbar h-full">
         {children}
       </main>
 

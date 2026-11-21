@@ -19,7 +19,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   return (
     <div
       className={cn(
-        "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-zinc-200/60 dark:border-zinc-800/60",
+        "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-zinc-200/60 dark:border-zinc-800/60 [.electron-mac_&]:electron-drag select-none",
         className
       )}
     >
@@ -40,7 +40,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
       </div>
 
       {children && (
-        <div className="flex items-center gap-3 self-start sm:self-auto flex-wrap sm:flex-nowrap shrink-0">
+        <div className="flex items-center gap-3 self-start sm:self-auto flex-wrap sm:flex-nowrap shrink-0 electron-no-drag">
           {children}
         </div>
       )}

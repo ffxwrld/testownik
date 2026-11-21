@@ -202,7 +202,7 @@ const App: FC = () => {
             }}
           >
             
-            <div className="flex-1 flex flex-col h-full">
+            <div className="flex-1 flex flex-col h-full min-h-full">
               <Suspense fallback={<ViewLoadingFallback />}>
                 {displayPhase === 'dashboard' && (
                   <DashboardView 

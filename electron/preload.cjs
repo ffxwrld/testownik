@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('electron', {
   app: {
     name: 'Testownik',
   },
+  platform: process.platform,
+  isMac: process.platform === 'darwin',
   updater: {
     onUpdateAvailable: (callback) => {
       const listener = (_event, info) => callback(info);

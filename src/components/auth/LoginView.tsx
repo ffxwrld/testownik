@@ -57,8 +57,13 @@ try { toast.success(t('auth.codeSent')); } catch(e){}
   };
 
   return (
-    <div className="flex-1 bg-gradient-to-b from-zinc-100 to-zinc-50 dark:from-zinc-900 dark:to-zinc-950 flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-white dark:bg-zinc-900 shadow-sm rounded-xl shadow-xl p-8 border border-zinc-200 dark:border-zinc-800">
+    <div className="flex-1 w-full min-h-[calc(100dvh-6rem)] md:min-h-[calc(100vh-theme(spacing.16))] flex items-center justify-center p-4 sm:p-6 my-auto">
+      <motion.div 
+        initial={{ opacity: 0, scale: 0.96, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
+        className="max-w-md w-full bg-white dark:bg-zinc-900 rounded-2xl shadow-xl p-6 sm:p-8 border border-zinc-200/80 dark:border-zinc-800/80 my-auto"
+      >
         <div className="mb-6 flex justify-between items-center">
           <h2 className="text-2xl font-bold text-zinc-900 dark:text-zinc-50">{t('auth.loginTitle')}</h2>
           <button 
@@ -214,7 +219,7 @@ try { toast.success(t('auth.codeSent')); } catch(e){}
           </motion.div>
         )}
         </AnimatePresence>
-      </div>
+      </motion.div>
     </div>
   );
 };

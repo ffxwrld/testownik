@@ -895,6 +895,9 @@
     "title": "Flashcards",
     "mastered": "Mastered: {{count}} of {{total}}",
     "flipHint": "Press space or tap to flip",
+    "swipeHint": "Swipe right (Known) or left (Repeat)",
+    "finishedDesc": "All {{count}} flashcards have been fully mastered in this session.",
+    "xpEarned": "+{{count}} XP earned",
     "definitionOnly": "This question has only a definition.",
     "repeatBtn": "Repeat",
     "knowBtn": "I know"

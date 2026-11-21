@@ -10,6 +10,8 @@ export interface ElectronAPI {
   app: {
     name: string;
   };
+  platform?: string;
+  isMac?: boolean;
   updater: {
     onUpdateAvailable: (callback: (info: ElectronUpdaterInfo) => void) => () => void;
     onUpdateAvailableMac?: (callback: (info: ElectronUpdaterInfo) => void) => () => void;

@@ -34,7 +34,7 @@ export const CreatorHeader: FC<CreatorHeaderProps> = ({
   }, []);
 
   return (
-    <header className="flex-shrink-0 h-16 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-between px-2 sm:px-4 lg:px-6 z-10 relative">
+    <header className="flex-shrink-0 h-16 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex items-center justify-between px-2 sm:px-4 lg:px-6 [.electron-mac_&]:pl-20 z-10 relative electron-drag">
       <div className="flex items-center gap-1 sm:gap-4 flex-1">
         <BackButton
           onClick={onQuit}

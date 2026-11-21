@@ -96,7 +96,9 @@ export const SummaryView: FC<SummaryViewProps> = ({
   };
 
   return (
-    <div className="flex-1 bg-gradient-to-b from-zinc-100 to-zinc-50 dark:from-zinc-900 dark:to-zinc-950 flex flex-col items-center p-4 sm:p-6 min-h-screen overflow-y-auto">
+    <div className="flex-1 bg-gradient-to-b from-zinc-100 to-zinc-50 dark:from-zinc-900 dark:to-zinc-950 flex flex-col items-center p-4 sm:p-6 [.electron-mac_&]:pt-8 min-h-screen overflow-y-auto relative">
+      {/* macOS Electron drag handle */}
+      <div className="hidden [.electron-mac_&]:block fixed top-0 left-0 right-0 h-8 electron-drag z-30 pointer-events-auto" />
       
       <AnimatePresence>
         {showBeerModal && (

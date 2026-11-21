@@ -131,7 +131,10 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
   const quickBets = [50, 100, 250, 500];
 
   return (
-    <div className="flex-1 w-full max-w-5xl mx-auto px-4 py-4 sm:py-6 flex flex-col space-y-6">
+    <div className="flex-1 w-full max-w-5xl mx-auto px-4 py-4 sm:py-6 [.electron-mac_&]:pt-8 flex flex-col space-y-6">
+      {/* macOS Electron drag handle */}
+      <div className="hidden [.electron-mac_&]:block fixed top-0 left-0 right-0 h-8 electron-drag z-30 pointer-events-auto" />
+
       {/* Top Bar: Round info, Phase badge, Timer, Chips & Exit */}
       <header className="relative overflow-hidden flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5 rounded-3xl bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-xs">
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/25 to-transparent pointer-events-none" />

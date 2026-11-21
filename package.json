@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "dev:electron": "wait-on http://localhost:5173 && electron .",
-    "build": "tsc -b && vite build && cp -r electron/main.cjs electron/preload.cjs dist-electron/",
+    "build": "tsc -b && vite build && mkdir -p dist-electron && cp electron/main.cjs electron/preload.cjs dist-electron/",
     "build:mac": "rm -rf release/mac && npm run build && electron-builder --mac --x64 --arm64 --publish=never -c.directories.output=release/mac",
     "build:win": "rm -rf release/win && npm run build && electron-builder --win --x64 --publish=never -c.directories.output=release/win",
     "build:linux": "rm -rf release/linux && npm run build && electron-builder --linux --x64 --publish=never -c.directories.output=release/linux",
@@ -25,7 +25,6 @@
     "@types/jszip": "^3.4.0",
     "clsx": "2.1.1",
     "date-fns": "^4.4.0",
-    "date-fns-tz": "^3.2.0",
     "electron-updater": "^6.8.9",
     "framer-motion": "^13.1.1",
     "i18next": "^26.3.3",
@@ -47,7 +46,6 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@electron/rebuild": "^4.0.4",
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
     "@types/qrcode": "^1.5.6",
@@ -57,12 +55,10 @@
     "@vitejs/plugin-react": "5.1.1",
     "electron": "^41.7.1",
     "electron-builder": "^26.15.2",
-    "electron-is-dev": "^3.0.1",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
     "vite": "7.3.2",
     "vite-plugin-checker": "^0.14.4",
-    "vite-plugin-singlefile": "2.3.0",
     "vitest": "^4.1.11",
     "wait-on": "^7.2.0"
   },

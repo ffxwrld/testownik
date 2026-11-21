@@ -132,7 +132,7 @@ Madryt - stolica Hiszpanii`;
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.95, opacity: 0, y: 10 }}
               transition={{ type: "spring", bounce: 0, duration: 0.25 }}
-              className="bg-white dark:bg-zinc-900 w-full max-w-2xl rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden pointer-events-auto flex flex-col max-h-[90vh] border border-zinc-200 dark:border-zinc-800"
+              className="bg-white dark:bg-zinc-900 w-full max-w-2xl rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden pointer-events-auto flex flex-col max-h-[min(90dvh,760px)] border border-zinc-200 dark:border-zinc-800"
             >
               {/* Header */}
               <div className="p-5 sm:p-6 pb-3 border-b border-zinc-100 dark:border-zinc-800 shrink-0">
@@ -188,7 +188,7 @@ Madryt - stolica Hiszpanii`;
               </div>
 
               {/* Body */}
-              <div className="p-5 sm:p-6 flex-1 overflow-y-auto space-y-4">
+              <div className="p-5 sm:p-6 flex-1 min-h-0 overflow-y-auto space-y-4">
                 {activeTab === 'paste' ? (
                   <div>
                     <div className="flex items-center justify-between mb-2">

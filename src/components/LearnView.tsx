@@ -419,10 +419,10 @@ export const LearnView: FC<LearnViewProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={{ type: "spring", bounce: 0.2, duration: 0.4 }}
-              className="bg-white dark:bg-[#0f0f13] rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 w-full max-w-lg my-auto max-h-[min(90vh,760px)] flex flex-col relative overflow-hidden"
+              className="bg-white dark:bg-[#0f0f13] rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 w-full max-w-lg my-auto max-h-[min(90dvh,760px)] flex flex-col relative overflow-hidden"
             >
               {/* Header */}
-              <div className="p-6 md:p-8 pb-4 shrink-0 border-b border-zinc-100 dark:border-zinc-800/80 relative">
+              <div className="p-5 md:p-6 pb-4 shrink-0 border-b border-zinc-100 dark:border-zinc-800/80 relative">
                 <button 
                   onClick={() => setShowConfigModal(false)}
                   className="absolute top-5 right-5 p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors"
@@ -443,7 +443,7 @@ export const LearnView: FC<LearnViewProps> = ({
               </div>
               
               {/* Scrollable body */}
-              <div className="p-6 md:p-8 pt-5 flex-1 overflow-y-auto space-y-5">
+              <div className="p-5 md:p-6 pt-5 flex-1 min-h-0 overflow-y-auto space-y-5">
                 <div>
                   <label className="block text-sm font-semibold text-zinc-700 dark:text-zinc-300 mb-2">
                     {learningMode === 'flashcards'

@@ -32,6 +32,9 @@ export const SoloGameView: FC<SoloGameViewProps> = ({
 
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-zinc-50/50 dark:bg-black select-none">
+      {/* macOS Electron drag handle */}
+      <div className="hidden [.electron-mac_&]:block fixed top-0 left-0 right-0 h-10 electron-drag z-30 pointer-events-auto" />
+
       {/* HUD Bar */}
       <SoloGameHUD
         mode={engine.mode}

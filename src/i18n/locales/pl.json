@@ -903,6 +903,9 @@
     "title": "Fiszki",
     "mastered": "Opanowano: {{count}} z {{total}}",
     "flipHint": "Naciśnij spację lub dotknij, by obrócić",
+    "swipeHint": "Przesuń w prawo (Umiem) lub w lewo (Powtórz)",
+    "finishedDesc": "Wszystkie {{count}} fiszek zostało w pełni opanowanych w tej sesji.",
+    "xpEarned": "+{{count}} XP zdobyte",
     "definitionOnly": "To pytanie ma tylko definicję.",
     "repeatBtn": "Powtórz",
     "knowBtn": "Umiem"

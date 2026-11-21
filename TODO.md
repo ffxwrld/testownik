@@ -35,13 +35,10 @@ Stan projektu: **v1.1.3** | Stabilny build | TypeScript 0 błędów | Testy: 48/
   - Justowanie i czytelność formuł matematycznych KaTeX na telefonach (dedykowany horyzontalny scrollbar bez rozpychania karty).
   - Płynny collapse paska bocznego `TestSidebar` na desktopie (przełącznik z ikoną w nagłówku, floating action dock) oraz kompaktowy pasek z safe-area na telefonach.
 
-### 4. 📚 Przypisanie Przedmiotu do Testu (Kategorie / Przedmioty)
-- [ ] Rozszerzenie modelu danych (`SessionState`, `SavedSessionMetadata`) o pole `subject?: string` (oraz opcjonalnie `subjectColor?: string`).
-- [ ] UI zarządzania przedmiotem:
-  - Pole wyboru/wpisania przedmiotu w formularzu nowego testu oraz w menu opcji kafelka paczki (`SessionsList`).
-  - Badge z nazwą i kolorem przedmiotu na kafelkach testów w widoku Nauki i Pulpitu.
-  - Filtrowanie paczek pytań według przedmiotów na liście testów.
-  - Integracja z Harmonogramem: automatyczne powiązanie egzaminów z przedmiotem.
+### 4. 📁 System Folderów i Kategoryzacji Baz (Zrealizowane)
+- [x] Wdrożenie dynamicznego systemu folderów (`useFolders.ts`, `FolderPills.tsx`, `FolderAssignModal.tsx`).
+- [x] Filtrowanie baz według aktywnego folderu na liście materiałów.
+- [x] Przypisywanie i zmiana folderu z poziomu kafelka sesji (`SessionsList`).
 
 ### 5. 🎮 Gruntowna Naprawa i Dopracowanie Trybów Gry (Game Modes Overhaul)
 - [x] **Audyt i naprawa trybów Solo (`useSoloGameEngine` & `SoloGameView`)**:
