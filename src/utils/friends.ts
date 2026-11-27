@@ -1,14 +1,25 @@
 import { supabase } from '../lib/supabase';
 import { UserProfile } from '../models/social';
 
+/**
+ * Escapes PostgreSQL LIKE/ILIKE wildcard characters (%, _, \) so user input is matched literally.
+ */
+export function escapeLikePattern(input: string): string {
+  return input.replace(/[\\%_]/g, '\\$&');
+}
+
 export async function searchUsers(usernameQuery: string): Promise<UserProfile[]> {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.user) throw new Error('Not authenticated');
 
+  const trimmed = usernameQuery.trim();
+  if (!trimmed) return [];
+  const escapedQuery = escapeLikePattern(trimmed);
+
   const { data, error } = await supabase
     .from('profiles')
     .select('id, username, avatar_url')
-    .ilike('username', `%${usernameQuery}%`)
+    .ilike('username', `%${escapedQuery}%`)
     .neq('id', session.user.id)
     .limit(10);
 

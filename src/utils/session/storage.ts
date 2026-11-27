@@ -1,10 +1,12 @@
 import { get, set, del, clear } from 'idb-keyval';
 import { SessionState, SavedSessionMetadata } from '@/models/types';
 import { deleteSessionImages } from '@/utils/db';
+import { deleteSessionArcadeRecords } from '@/utils/arcadeStorage';
 import { 
   SESSIONS_STORAGE_KEY, 
   SESSIONS_IDB_KEY, 
   SESSIONS_META_IDB_KEY, 
+  QUESTION_NOTES_IDB_KEY,
   SESSION_PREFIX, 
   CURRENT_SESSION_ID_KEY, 
   SCHEMA_VERSION, 
@@ -206,6 +208,29 @@ export async function deleteSession(sessionId: string): Promise<void> {
 
     if (typeof localStorage !== 'undefined' && localStorage.getItem(CURRENT_SESSION_ID_KEY) === sessionId) {
       localStorage.removeItem(CURRENT_SESSION_ID_KEY);
+    }
+
+    deleteSessionArcadeRecords(sessionId);
+
+    try {
+      const notes = await get<Record<string, string>>(QUESTION_NOTES_IDB_KEY);
+      if (notes && typeof notes === 'object') {
+        const prefix = `${sessionId}___`;
+        let removed = false;
+        const nextNotes: Record<string, string> = {};
+        for (const [k, v] of Object.entries(notes)) {
+          if (k.startsWith(prefix)) {
+            removed = true;
+          } else {
+            nextNotes[k] = v;
+          }
+        }
+        if (removed) {
+          await set(QUESTION_NOTES_IDB_KEY, nextNotes);
+        }
+      }
+    } catch (err) {
+      console.warn('Could not clean up session question notes:', err);
     }
     
     await deleteSessionImages(sessionId);

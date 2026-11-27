@@ -187,16 +187,44 @@ export function exportSessionToPrint(
 
   const html = buildPrintHtml(baseName, questions, mode);
 
-  const printWindow = window.open('', '_blank');
-  if (printWindow) {
-    printWindow.document.write(html);
-    printWindow.document.close();
-    
-    // Zapewniamy czas na wyrenderowanie fontów i CSS
-    printWindow.onload = () => {
-      setTimeout(() => {
-        printWindow.print();
-      }, 300);
-    };
-  }
+  // Use a hidden script-free iframe so printing works in both Electron (where window.open is blocked)
+  // and web browsers (immune to popup blockers after async loadSession)
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.setAttribute('sandbox', 'allow-modals allow-same-origin');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.visibility = 'hidden';
+
+  let cleanedUp = false;
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    iframe.remove();
+  };
+
+  iframe.onload = () => {
+    const win = iframe.contentWindow;
+    if (!win) {
+      cleanup();
+      return;
+    }
+    win.addEventListener('afterprint', cleanup, { once: true });
+    setTimeout(() => {
+      try {
+        win.focus();
+        win.print();
+      } finally {
+        // Fallback cleanup if afterprint doesn't fire (e.g. cancelled dialog on some platforms)
+        setTimeout(cleanup, 60_000);
+      }
+    }, 150);
+  };
+
+  iframe.srcdoc = html;
+  document.body.appendChild(iframe);
 }

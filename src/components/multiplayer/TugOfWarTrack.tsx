@@ -1,9 +1,51 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Timer, Trophy, Lightning, Sword } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
-import { Player, TugSyncPayload } from '../../hooks/useMultiplayer';
+import { Player, TugSyncPayload, assignTugOfWarTeams } from '../../hooks/useMultiplayer';
 import { cn } from '../../utils/cn';
+
+const TeamAvatar: React.FC<{
+  player: Player;
+  isCurrentUser: boolean;
+  accent: 'blue' | 'amber';
+}> = ({ player, isCurrentUser, accent }) => {
+  const [imgError, setImgError] = useState(false);
+  const initial = (player.username || '?').trim().charAt(0).toUpperCase() || '?';
+  const ringClass = isCurrentUser
+    ? accent === 'blue'
+      ? 'ring-blue-500 scale-105 z-10'
+      : 'ring-amber-500 scale-105 z-10'
+    : 'ring-zinc-200 dark:ring-zinc-700';
+
+  if (player.avatarUrl && !imgError) {
+    return (
+      <img
+        src={player.avatarUrl}
+        alt={player.username}
+        title={player.username}
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        className={cn('inline-block h-6 w-6 rounded-full ring-2 object-cover', ringClass)}
+      />
+    );
+  }
+
+  return (
+    <span
+      title={player.username}
+      className={cn(
+        'inline-flex h-6 w-6 items-center justify-center rounded-full ring-2 text-[10px] font-bold select-none',
+        accent === 'blue'
+          ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
+          : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+        ringClass
+      )}
+    >
+      {initial}
+    </span>
+  );
+};
 
 interface TugOfWarTrackProps {
   players: Player[];
@@ -20,16 +62,10 @@ export const TugOfWarTrack: React.FC<TugOfWarTrackProps> = ({
 }) => {
   const { t } = useTranslation();
 
-  // Drużyna A (parzyści) i Drużyna B (nieparzyści)
+  // Deterministyczny podział na Drużynę A i B (sortowanie kanoniczne po userId)
   const { teamA, teamB, myTeam } = useMemo(() => {
-    const a: Player[] = [];
-    const b: Player[] = [];
-    players.forEach((p, idx) => {
-      if (idx % 2 === 0) a.push(p);
-      else b.push(p);
-    });
-    const myIndex = players.findIndex(p => p.userId === currentUserId);
-    const my = (myIndex === -1 ? 0 : myIndex) % 2 === 0 ? 'A' : 'B';
+    const { teamA: a, teamB: b, teamByUserId } = assignTugOfWarTeams(players);
+    const my: 'A' | 'B' = currentUserId ? (teamByUserId[currentUserId] ?? 'A') : 'A';
     return { teamA: a, teamB: b, myTeam: my };
   }, [players, currentUserId]);
 
@@ -56,17 +92,11 @@ export const TugOfWarTrack: React.FC<TugOfWarTrackProps> = ({
         <div className="flex items-center gap-2 max-w-[38%] truncate">
           <div className="flex -space-x-1.5 overflow-hidden shrink-0">
             {teamA.map((p) => (
-              <img
+              <TeamAvatar
                 key={p.userId}
-                src={p.avatarUrl || 'https://via.placeholder.com/32'}
-                alt={p.username}
-                title={p.username}
-                className={cn(
-                  "inline-block h-6 w-6 rounded-full ring-2 object-cover",
-                  p.userId === currentUserId
-                    ? "ring-blue-500 scale-105 z-10"
-                    : "ring-zinc-200 dark:ring-zinc-700"
-                )}
+                player={p}
+                isCurrentUser={p.userId === currentUserId}
+                accent="blue"
               />
             ))}
           </div>
@@ -119,17 +149,11 @@ export const TugOfWarTrack: React.FC<TugOfWarTrackProps> = ({
           </div>
           <div className="flex -space-x-1.5 overflow-hidden shrink-0">
             {teamB.map((p) => (
-              <img
+              <TeamAvatar
                 key={p.userId}
-                src={p.avatarUrl || 'https://via.placeholder.com/32'}
-                alt={p.username}
-                title={p.username}
-                className={cn(
-                  "inline-block h-6 w-6 rounded-full ring-2 object-cover",
-                  p.userId === currentUserId
-                    ? "ring-amber-500 scale-105 z-10"
-                    : "ring-zinc-200 dark:ring-zinc-700"
-                )}
+                player={p}
+                isCurrentUser={p.userId === currentUserId}
+                accent="amber"
               />
             ))}
           </div>

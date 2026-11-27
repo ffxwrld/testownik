@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '../test/hookTester';
-import { useMultiplayer } from './useMultiplayer';
+import { useMultiplayer, assignTugOfWarTeams, type Player } from './useMultiplayer';
 
 vi.mock('../lib/supabase', () => ({
   supabase: {
@@ -82,5 +82,26 @@ describe('useMultiplayer Tug of War & Game Modes', () => {
     });
 
     expect(result.current.tugState.ropePosition).toBe(-13);
+  });
+
+  it('assigns identical teams across peers regardless of player array order', () => {
+    const makePlayer = (userId: string): Player => ({
+      userId,
+      username: userId,
+      avatarUrl: '',
+      isHost: false,
+      status: 'ready',
+      progress: 0,
+    });
+
+    const order1 = [makePlayer('user-c'), makePlayer('user-a'), makePlayer('user-d'), makePlayer('user-b')];
+    const order2 = [makePlayer('user-b'), makePlayer('user-d'), makePlayer('user-a'), makePlayer('user-c')];
+
+    const res1 = assignTugOfWarTeams(order1);
+    const res2 = assignTugOfWarTeams(order2);
+
+    expect(res1.teamByUserId).toEqual(res2.teamByUserId);
+    expect(res1.teamA.map(p => p.userId)).toEqual(['user-a', 'user-c']);
+    expect(res1.teamB.map(p => p.userId)).toEqual(['user-b', 'user-d']);
   });
 });

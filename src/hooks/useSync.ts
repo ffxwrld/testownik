@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { syncStatsToServer, buyStreakFreeze } from '../utils/sync';
+import { syncStatsToServer } from '../utils/sync';
 import { useAuth } from './useAuth';
 
 export function useSync() {
@@ -29,7 +29,6 @@ export function useSync() {
   }, [user]);
 
   return {
-    triggerSync: syncStatsToServer,
-    buyStreakFreeze
+    triggerSync: syncStatsToServer
   };
 }

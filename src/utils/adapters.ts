@@ -1,9 +1,6 @@
 import { Question } from '../models/types';
 import { EditingQuestion, EditingAnswer } from '../hooks/useCreatorEngine';
-
-function generateId() {
-  return Math.random().toString(36).slice(2, 9);
-}
+import { generateId } from '@/utils/id';
 
 export function mapQuestionsToEditingFormat(questions: Question[]): EditingQuestion[] {
   return questions.map((q, idx) => {

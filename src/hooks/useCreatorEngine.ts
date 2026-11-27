@@ -1,5 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { generateId } from '@/utils/id';
+
+export { generateId };
 
 export interface EditingAnswer {
   id: string;
@@ -13,10 +16,6 @@ export interface EditingQuestion {
   text: string;
   answers: EditingAnswer[];
   category: string;
-}
-
-export function generateId() {
-  return Math.random().toString(36).slice(2, 9);
 }
 
 export function useCreatorEngine(

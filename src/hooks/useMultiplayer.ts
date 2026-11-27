@@ -18,6 +18,30 @@ export interface Player {
   isDNF?: boolean;
 }
 
+/**
+ * Deterministic Tug-of-War team assignment sorted canonically by userId
+ * so every peer computes identical Team A / Team B membership regardless of Presence key order.
+ */
+export function assignTugOfWarTeams(players: Player[]): {
+  teamA: Player[];
+  teamB: Player[];
+  teamByUserId: Record<string, 'A' | 'B'>;
+} {
+  const sorted = [...players].sort((a, b) => a.userId.localeCompare(b.userId));
+  const teamA: Player[] = [];
+  const teamB: Player[] = [];
+  const teamByUserId: Record<string, 'A' | 'B'> = {};
+
+  sorted.forEach((player, idx) => {
+    const team: 'A' | 'B' = idx % 2 === 0 ? 'A' : 'B';
+    teamByUserId[player.userId] = team;
+    if (team === 'A') teamA.push(player);
+    else teamB.push(player);
+  });
+
+  return { teamA, teamB, teamByUserId };
+}
+
 interface PresenceUser {
   userId: string;
   username: string;
@@ -82,6 +106,7 @@ export interface PokerState {
 interface PackageTransferStartPayload {
   sender: string;
   target: string;
+  targetUserIds?: string[];
   totalChunks: number;
   totalSize: number;
 }
@@ -89,6 +114,7 @@ interface PackageTransferStartPayload {
 interface PackageTransferChunkPayload {
   sender: string;
   target: string;
+  targetUserIds?: string[];
   chunkIndex: number;
   totalChunks: number;
   data: string;
@@ -297,21 +323,27 @@ export const useMultiplayer = () => {
     return manager;
   }, [profile?.id, addLog]);
 
-  const sendPackageViaSupabase = async (blob: Blob, targetUserId: string) => {
+  const sendPackageViaSupabase = async (
+    blob: Blob,
+    targetUserId: string,
+    targetUserIds?: string[]
+  ) => {
     if (!channelRef.current || !profile) return;
     const buffer = await blob.arrayBuffer();
     const uint8 = new Uint8Array(buffer);
-    
+
     // 24KB binary -> ~32KB base64 per chunk (safely below 256KB Supabase message limit)
     const CHUNK_BINARY_SIZE = 24 * 1024;
     const totalChunks = Math.ceil(uint8.byteLength / CHUNK_BINARY_SIZE);
-    
+    const trackedIds = new Set(targetUserIds && targetUserIds.length > 0 ? targetUserIds : [targetUserId]);
+
     await channelRef.current.send({
       type: 'broadcast',
       event: 'pkg_transfer_start',
       payload: {
         sender: profile.id,
         target: targetUserId,
+        ...(targetUserIds ? { targetUserIds } : {}),
         totalChunks,
         totalSize: uint8.byteLength,
       }
@@ -321,7 +353,7 @@ export const useMultiplayer = () => {
       const start = i * CHUNK_BINARY_SIZE;
       const end = Math.min(start + CHUNK_BINARY_SIZE, uint8.byteLength);
       const slice = uint8.subarray(start, end);
-      
+
       let binary = '';
       for (let j = 0; j < slice.length; j++) {
         binary += String.fromCharCode(slice[j]);
@@ -334,6 +366,7 @@ export const useMultiplayer = () => {
         payload: {
           sender: profile.id,
           target: targetUserId,
+          ...(targetUserIds ? { targetUserIds } : {}),
           chunkIndex: i,
           totalChunks,
           data: base64Data,
@@ -341,8 +374,8 @@ export const useMultiplayer = () => {
       });
 
       const percent = Math.min(99, Math.round(((i + 1) / totalChunks) * 100));
-      setPlayers(prev => prev.map(p => p.userId === targetUserId ? { ...p, progress: percent, status: 'downloading' } : p));
-      
+      setPlayers(prev => prev.map(p => trackedIds.has(p.userId) ? { ...p, progress: percent, status: 'downloading' } : p));
+
       if (i % 2 === 0) {
         await new Promise(r => setTimeout(r, 15));
       }
@@ -560,7 +593,12 @@ export const useMultiplayer = () => {
       .on('broadcast', { event: 'pkg_transfer_start' }, ({ payload }: { payload: PackageTransferStartPayload }) => {
         // Host should never accept package injections from guests (NV-19)
         if (isHostRef.current) return;
-        if (!payload || (payload.target !== profile.id && payload.target !== 'all')) return;
+        const isTargeted =
+          payload &&
+          (payload.target === profile.id ||
+            (payload.target === 'all' &&
+              (!Array.isArray(payload.targetUserIds) || payload.targetUserIds.includes(profile.id))));
+        if (!isTargeted) return;
         const MAX_PKG_BYTES = 50 * 1024 * 1024; // 50 MB
         const MAX_PKG_CHUNKS = 4000;
         if (
@@ -581,7 +619,12 @@ export const useMultiplayer = () => {
       })
       .on('broadcast', { event: 'pkg_transfer_chunk' }, ({ payload }: { payload: PackageTransferChunkPayload }) => {
         if (isHostRef.current) return;
-        if (!payload || (payload.target !== profile.id && payload.target !== 'all')) return;
+        const isTargeted =
+          payload &&
+          (payload.target === profile.id ||
+            (payload.target === 'all' &&
+              (!Array.isArray(payload.targetUserIds) || payload.targetUserIds.includes(profile.id))));
+        if (!isTargeted) return;
         const current = incomingSupabasePkgRef.current;
         if (!current) return;
         if (
@@ -1456,8 +1499,8 @@ export const useMultiplayer = () => {
     if (!profile || !channelRef.current || !raceStartedRef.current) return;
     if (tugStateRef.current.winner) return;
 
-    const myIndex = players.findIndex(p => p.userId === profile.id);
-    const team: 'A' | 'B' = (myIndex === -1 ? 0 : myIndex) % 2 === 0 ? 'A' : 'B';
+    const { teamByUserId } = assignTugOfWarTeams(players);
+    const team: 'A' | 'B' = teamByUserId[profile.id] ?? 'A';
     const baseDelta = isCorrect ? (streak >= 3 ? 15 : 10) : -12;
     // Team A: poprawna odpowiedź ciągnie ku -100
     // Team B: poprawna odpowiedź ciągnie ku +100
@@ -1568,6 +1611,8 @@ export const useMultiplayer = () => {
     toast.info('Wysyłanie paczki z pytaniami...');
 
     try {
+      const relayGuests: Player[] = [];
+
       for (const guest of targetGuests) {
         const peer = peersRef.current.get(guest.userId);
         let sentViaWebRTC = false;
@@ -1586,11 +1631,25 @@ export const useMultiplayer = () => {
         }
 
         if (!sentViaWebRTC) {
-          addLog(`Wysyłanie przez relay do: ${guest.username}`);
-          setPlayers(prev => prev.map(p => p.userId === guest.userId ? { ...p, status: 'downloading', progress: 0 } : p));
-          await sendPackageViaSupabase(file, guest.userId);
+          relayGuests.push(guest);
         }
       }
+
+      // Send ONE shared broadcast over Supabase Realtime for all relay guests instead of N sequential copies
+      if (relayGuests.length > 0) {
+        const relayIds = relayGuests.map(g => g.userId);
+        const relayIdSet = new Set(relayIds);
+        setPlayers(prev => prev.map(p => relayIdSet.has(p.userId) ? { ...p, status: 'downloading', progress: 0 } : p));
+
+        if (relayGuests.length === 1) {
+          addLog(`Wysyłanie przez relay do: ${relayGuests[0].username}`);
+          await sendPackageViaSupabase(file, relayGuests[0].userId, relayIds);
+        } else {
+          addLog(`Wysyłanie jednego wspólnego pakietu relay do ${relayGuests.length} graczy`);
+          await sendPackageViaSupabase(file, 'all', relayIds);
+        }
+      }
+
       toast.success('Paczka została wysłana do wszystkich graczy!');
     } catch (globalErr) {
       toast.error('Błąd podczas wysyłania paczki: ' + ((globalErr as Error).message || globalErr));

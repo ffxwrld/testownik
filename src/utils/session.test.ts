@@ -224,6 +224,38 @@ describe('session.ts', () => {
       expect(loaded).toBeNull();
     });
 
+    it('cleans up orphaned question notes and per-session arcade records on deleteSession', async () => {
+      const session = buildInitialSession(mockQuestions, 1, 'Do usuniecia z notatkami');
+      await saveSession(session, 'del-1');
+
+      idbMockStore.set('testownik_question_notes_v1', {
+        'del-1___q1': 'Notatka do usuniecia 1',
+        'del-1___q2': 'Notatka do usuniecia 2',
+        'del-10___q1': 'Podobny prefix ale inna sesja',
+        'other-1___q1': 'Notatka innej sesji',
+      });
+
+      lsStore['testownik_arcade_record_sudden-death_del-1'] = JSON.stringify({ highScore: 10, bestStreak: 5, totalGamesPlayed: 1 });
+      lsStore['testownik_arcade_record_time-attack_del-1'] = JSON.stringify({ highScore: 20, bestStreak: 8, totalGamesPlayed: 2 });
+      lsStore['testownik_arcade_record_zen_del-1'] = JSON.stringify({ highScore: 30, bestStreak: 9, totalGamesPlayed: 3 });
+      lsStore['testownik_arcade_record_sudden-death_global'] = JSON.stringify({ highScore: 99, bestStreak: 12, totalGamesPlayed: 10 });
+      lsStore['testownik_arcade_record_sudden-death_other-1'] = JSON.stringify({ highScore: 5, bestStreak: 2, totalGamesPlayed: 1 });
+
+      await deleteSession('del-1');
+
+      const remainingNotes = idbMockStore.get('testownik_question_notes_v1') as Record<string, string>;
+      expect(remainingNotes).toEqual({
+        'del-10___q1': 'Podobny prefix ale inna sesja',
+        'other-1___q1': 'Notatka innej sesji',
+      });
+
+      expect(lsStore['testownik_arcade_record_sudden-death_del-1']).toBeUndefined();
+      expect(lsStore['testownik_arcade_record_time-attack_del-1']).toBeUndefined();
+      expect(lsStore['testownik_arcade_record_zen_del-1']).toBeUndefined();
+      expect(lsStore['testownik_arcade_record_sudden-death_global']).toBeDefined();
+      expect(lsStore['testownik_arcade_record_sudden-death_other-1']).toBeDefined();
+    });
+
     it('automatically migrates legacy bulk storage to individual keys', async () => {
       // Simulate legacy testownik_sessions_db format
       const sessionA = buildInitialSession(mockQuestions, 1, 'Legacy A');

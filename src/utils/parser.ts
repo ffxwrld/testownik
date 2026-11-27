@@ -317,21 +317,22 @@ export async function exportQuestionsToZip(
   baseName: string,
   questions: Question[],
   images: Record<string, Blob> = {},
-  fullSession?: SessionState
+  fullSession?: SessionState,
+  options?: { includeTargetDate?: boolean }
 ): Promise<Blob> {
   const zip = new JSZip();
 
   // 1. Add meta.json for instant, lossless import into Testownik
   // When fullSession is provided, create clean initial session data
   // so the recipient starts fresh from question 1 with 0 timer, while preserving
-  // base configuration (repeatMode, baseName, targetDate, chunkSize).
+  // base configuration (repeatMode, baseName, chunkSize). Private targetDate is omitted by default.
   const sessionData: SessionState = fullSession
     ? {
         ...buildInitialSession(
           fullSession.questions,
           fullSession.repeatMode || 1,
           fullSession.baseName || baseName || 'test',
-          fullSession.targetDate
+          options?.includeTargetDate ? fullSession.targetDate : undefined
         ),
         chunkConfig: fullSession.chunkConfig ? {
           enabled: fullSession.chunkConfig.enabled,
@@ -388,9 +389,13 @@ export async function exportQuestionsToZip(
   return new Blob([output], { type: 'application/zip' });
 }
 
-export async function exportSessionToZip(sessionId: string, session: SessionState): Promise<Blob> {
+export async function exportSessionToZip(
+  sessionId: string,
+  session: SessionState,
+  options?: { includeTargetDate?: boolean }
+): Promise<Blob> {
   const images = await getAllSessionImages(sessionId);
-  return await exportQuestionsToZip(session.baseName || 'paczka', session.questions, images, session);
+  return await exportQuestionsToZip(session.baseName || 'paczka', session.questions, images, session, options);
 }
 
 export async function importSessionFromZip(

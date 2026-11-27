@@ -139,7 +139,7 @@ export const SummaryView: FC<SummaryViewProps> = ({
                   fullWidth 
                   onClick={() => {
                     setShowBeerModal(false);
-                    window.open('https://buycoffee.to/ffxwrld', '_blank');
+                    window.open('https://buycoffee.to/ffxwrld', '_blank', 'noopener,noreferrer');
                   }}
                   className="bg-amber-500 hover:bg-amber-600 text-white shadow-amber-500/20"
                 >

@@ -1,4 +1,5 @@
 import { Question, Answer } from '../../models/types';
+import { generateId } from '@/utils/id';
 
 export interface ParseResult {
   questions: Question[];
@@ -123,10 +124,6 @@ function parseDelimitedPairs(text: string): Question[] {
   }
 
   return [];
-}
-
-function generateId(): string {
-  return Math.random().toString(36).substring(2, 9);
 }
 
 function parseTsv(text: string): Question[] {

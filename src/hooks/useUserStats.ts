@@ -9,7 +9,7 @@ export function useUserStats() {
   const fetchStats = async (userId: string) => {
     const { data, error } = await supabase
       .from('user_stats')
-      .select('user_id, total_xp, total_sessions, total_questions, total_correct_first, total_study_seconds, current_streak, longest_streak, last_study_date, streak_freezes')
+      .select('user_id, total_xp, total_sessions, total_questions, total_correct_first, total_study_seconds, current_streak, longest_streak, last_study_date')
       .eq('user_id', userId)
       .single();
     if (error) {

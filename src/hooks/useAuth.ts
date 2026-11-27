@@ -14,10 +14,22 @@ function checkEmailConfirmationRedirect(): boolean {
   if (typeof window === 'undefined') return false;
   const hash = window.location.hash || '';
   const search = window.location.search || '';
-  
+
+  // Distinguish Supabase PKCE auth codes (long tokens/UUIDs) from 6-digit multiplayer ?code=XXXXXX invites
+  let isAuthPkceCode = false;
+  try {
+    const codeParam = new URLSearchParams(search).get('code');
+    if (codeParam) {
+      const trimmed = codeParam.trim();
+      isAuthPkceCode = !/^\d{6}$/.test(trimmed) && trimmed.length >= 16;
+    }
+  } catch {
+    // ignore malformed query string
+  }
+
   return (
     hash.includes('access_token=') ||
-    search.includes('code=') ||
+    isAuthPkceCode ||
     hash.includes('type=signup') ||
     hash.includes('type=magiclink') ||
     hash.includes('type=email_change') ||

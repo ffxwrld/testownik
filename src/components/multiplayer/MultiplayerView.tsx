@@ -45,14 +45,14 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({ onStartSession
       try {
         const params = new URLSearchParams(window.location.search);
         const code = params.get('room') || params.get('code');
-        if (code) return code.trim().toUpperCase();
+        if (code) return code.replace(/\D/g, '').slice(0, 6);
       } catch {
         // ignore
       }
     }
     if (typeof sessionStorage !== 'undefined') {
       const pending = sessionStorage.getItem('testownik_pending_room');
-      if (pending) return pending.trim().toUpperCase();
+      if (pending) return pending.replace(/\D/g, '').slice(0, 6);
     }
     return '';
   });
@@ -157,14 +157,27 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({ onStartSession
   };
 
   const handleHost = async () => {
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    let code: string;
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      const maxUnbiased = Math.floor(0xffffffff / 900000) * 900000;
+      let val = 0;
+      do {
+        crypto.getRandomValues(buf);
+        val = buf[0];
+      } while (val >= maxUnbiased);
+      code = String(100000 + (val % 900000));
+    } else {
+      code = Math.floor(100000 + Math.random() * 900000).toString();
+    }
     await joinRoom(code, true);
     setView('lobby');
   };
 
   const handleJoin = async () => {
-    if (joinCode.length === 6) {
-      await joinRoom(joinCode, false);
+    const cleaned = joinCode.replace(/\D/g, '').slice(0, 6);
+    if (cleaned.length === 6) {
+      await joinRoom(cleaned, false);
       setView('lobby');
     }
   };
@@ -248,10 +261,11 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({ onStartSession
                 {t('multiplayer.join.title', 'Wpisz kod pokoju')}
               </h2>
               <input 
-                type="text" 
+                type="text"
+                inputMode="numeric"
                 maxLength={6}
                 value={joinCode}
-                onChange={e => setJoinCode(e.target.value.toUpperCase())}
+                onChange={e => setJoinCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="characters"

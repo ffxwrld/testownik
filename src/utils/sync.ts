@@ -99,18 +99,3 @@ export async function syncStatsToServer(): Promise<SyncResult | null> {
     syncInProgress = false;
   }
 }
-
-export async function buyStreakFreeze(): Promise<SyncResult> {
-  if (!navigator.onLine) {
-    return { success: false, error: { code: 'OFFLINE', message: 'Urządzenie jest offline' } };
-  }
-
-  try {
-    const { data, error } = await supabase.rpc('buy_streak_freeze');
-    if (error) throw error;
-    return { success: true, data: data as UserStats };
-  } catch (err: unknown) {
-    console.error('[Sync] Failed to buy freeze:', err);
-    return { success: false, error: { code: 'NETWORK', message: (err as Error)?.message || 'Błąd podczas zakupu' } };
-  }
-}

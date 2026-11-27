@@ -213,6 +213,7 @@ Odp 5`;
         ],
         done: ['q1'],
         doneStats: [{ questionId: 'q1', wrongCount: 1, elapsedSeconds: 40 }],
+        targetDate: '2027-06-15',
       };
 
       const blob = await exportQuestionsToZip('Moja Paczka', inProgressSession.questions, {}, inProgressSession);
@@ -221,6 +222,8 @@ Odp 5`;
       expect(sessionId).toBeTruthy();
       expect(imported.baseName).toBe('Moja Paczka');
       expect(imported.repeatMode).toBe(2);
+      // Private targetDate must be omitted by default
+      expect(imported.targetDate).toBeUndefined();
       // Progress must be reset!
       expect(imported.currentQuestionIndex).toBe(0);
       expect(imported.elapsedSeconds).toBe(0);
@@ -229,6 +232,13 @@ Odp 5`;
       // Queue must contain all questions with fresh streak
       expect(imported.queue.length).toBe(2);
       expect(imported.queue.every(item => item.consecutiveCorrect === 0)).toBe(true);
+
+      // Opt-in includeTargetDate preserves it when explicitly requested
+      const optInBlob = await exportQuestionsToZip('Moja Paczka', inProgressSession.questions, {}, inProgressSession, {
+        includeTargetDate: true,
+      });
+      const { session: optInImported } = await importSessionFromZip(optInBlob);
+      expect(optInImported.targetDate).toBe('2027-06-15');
     });
   });
 });

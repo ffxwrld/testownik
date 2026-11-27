@@ -24,10 +24,22 @@ export interface SaveResultResponse {
 }
 
 const STORAGE_PREFIX = 'testownik_arcade_record_';
+const ALL_SOLO_GAME_MODES: readonly SoloGameMode[] = ['sudden-death', 'time-attack', 'zen'];
 
 function getStorageKey(mode: SoloGameMode, sessionId?: string): string {
   const scope = sessionId ? sessionId : 'global';
   return `${STORAGE_PREFIX}${mode}_${scope}`;
+}
+
+export function deleteSessionArcadeRecords(sessionId: string): void {
+  if (!sessionId || typeof localStorage === 'undefined') return;
+  try {
+    for (const mode of ALL_SOLO_GAME_MODES) {
+      localStorage.removeItem(getStorageKey(mode, sessionId));
+    }
+  } catch (e) {
+    console.warn('Failed to delete session arcade records:', e);
+  }
 }
 
 const DEFAULT_RECORD: SoloModeRecord = {

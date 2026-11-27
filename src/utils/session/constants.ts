@@ -3,6 +3,7 @@ import { SessionState, SavedSessionMetadata } from '@/models/types';
 export const SESSIONS_STORAGE_KEY = 'testownik_sessions_v2';
 export const SESSIONS_IDB_KEY = 'testownik_sessions_db';
 export const SESSIONS_META_IDB_KEY = 'testownik_sessions_meta_v1';
+export const QUESTION_NOTES_IDB_KEY = 'testownik_question_notes_v1';
 export const SESSION_PREFIX = 'testownik_session_';
 export const CURRENT_SESSION_ID_KEY = 'testownik_current_session_id';
 export const SCHEMA_VERSION = 1;

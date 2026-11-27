@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Question } from '../../models/types';
 import { Button } from '../ui/Button';
 import { parseMagicText, parseCustomTextSync } from '../../utils/importers/magicImporter';
+import { generateId } from '@/utils/id';
 import { ClipboardText, PlusCircle, Trash, Lightning, ArrowRight } from '@phosphor-icons/react';
 import { cn } from '../../utils/cn';
 
@@ -84,12 +85,12 @@ Madryt - stolica Hiszpanii`;
     if (!term || !def) return;
 
     const newQuestion: Question = {
-      id: Math.random().toString(36).substring(2, 9),
+      id: generateId(),
       sourceFile: 'manual_flashcard',
       text: term,
       correctAnswerIndices: [0],
       answers: [
-        { id: Math.random().toString(36).substring(2, 9), text: def, isCorrect: true }
+        { id: generateId(), text: def, isCorrect: true }
       ]
     };
 

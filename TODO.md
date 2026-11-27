@@ -1,6 +1,6 @@
 # 📋 Testownik — Backlog & Lista Zadań (TODO)
 
-Stan projektu: **v1.1.3** | Stabilny build | TypeScript 0 błędów | Testy: 48/48 PASS | 100% Bilingual PL/EN
+Stan projektu: **v1.1.3** | Stabilny build | TypeScript 0 błędów | Testy: 114/114 PASS | 100% Bilingual PL/EN
 
 ---
 
