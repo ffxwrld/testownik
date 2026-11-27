@@ -1,4 +1,4 @@
-import { get, set, del } from 'idb-keyval';
+import { get, set, del, clear } from 'idb-keyval';
 import { SessionState, SavedSessionMetadata } from '@/models/types';
 import { deleteSessionImages } from '@/utils/db';
 import { 
@@ -13,13 +13,19 @@ import {
 import { prepareSpacedRepetitionQueue } from './spacedRepetition';
 
 export const _sessionCache = new Map<string, SessionState>();
+export const _ephemeralSessionIds = new Set<string>();
 export let _metaCache: SavedSessionMetadata[] | null = null;
 export let _idbMigrated = false;
 
 export function _resetSessionStorageForTesting(): void {
   _sessionCache.clear();
+  _ephemeralSessionIds.clear();
   _metaCache = null;
   _idbMigrated = false;
+}
+
+export function isEphemeralSession(sessionId: string): boolean {
+  return _ephemeralSessionIds.has(sessionId);
 }
 
 function generateSessionId(): string {
@@ -209,12 +215,73 @@ export async function deleteSession(sessionId: string): Promise<void> {
 }
 
 export async function saveSessionEphemeral(session: SessionState, sessionId: string): Promise<string> {
+  _ephemeralSessionIds.add(sessionId);
   _sessionCache.set(sessionId, session);
   return sessionId;
 }
 
 export async function deleteEphemeralSession(sessionId: string): Promise<void> {
+  _ephemeralSessionIds.delete(sessionId);
   _sessionCache.delete(sessionId);
+  try {
+    await deleteSessionImages(sessionId);
+  } catch (err) {
+    console.error('Could not purge ephemeral session images:', err);
+  }
+}
+
+/**
+ * Purges all local user sessions, notes, images, and app caches on logout / account deletion (NV-26).
+ * Preserves non-sensitive UI preferences (theme, language).
+ */
+export async function clearAllLocalUserData(): Promise<void> {
+  _sessionCache.clear();
+  _ephemeralSessionIds.clear();
+  _metaCache = [];
+
+  try {
+    await clear();
+  } catch {
+    // IndexedDB unavailable in some environments (e.g. Node tests)
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k) continue;
+        if (
+          k === 'testownik_user_email' ||
+          k === CURRENT_SESSION_ID_KEY ||
+          k === SESSIONS_STORAGE_KEY ||
+          k === 'testownik_last_sync_at' ||
+          k === 'testownik_multiplayer_session' ||
+          k.startsWith('testownik_arcade_record_') ||
+          k.startsWith('testownik_folders')
+        ) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('testownik_multiplayer_session');
+      sessionStorage.removeItem('testownik_pending_room');
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('session-metadata-changed'));
+    window.dispatchEvent(new CustomEvent('testownik-auth-logout'));
+  }
 }
 
 export async function getAllSessionMetadata(): Promise<SavedSessionMetadata[]> {

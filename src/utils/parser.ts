@@ -1,5 +1,52 @@
 import JSZip from 'jszip';
+import { z } from 'zod';
 import { Question, Answer } from '../models/types';
+
+const MAX_ZIP_BYTES = 50 * 1024 * 1024; // 50 MB
+const MAX_ZIP_FILES = 2000;
+const MAX_META_JSON_BYTES = 5 * 1024 * 1024; // 5 MB
+const ALLOWED_IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp)$/i;
+
+/**
+ * Normalizes a ZIP entry path into a safe, flat basename without path traversal or meta.json collisions (NV-29).
+ */
+export function sanitizeZipEntryName(rawName: string): string | null {
+  if (!rawName || typeof rawName !== 'string' || rawName.includes('\0')) return null;
+  const parts = rawName.split(/[\\/]+/).filter(Boolean);
+  if (parts.length === 0) return null;
+  if (parts.some((p) => p === '..' || p === '.')) return null;
+  const base = parts[parts.length - 1].trim();
+  if (!base || base.length > 255) return null;
+  if (base.toLowerCase() === 'meta.json') return null;
+  return base;
+}
+
+const ImportedAnswerSchema = z.object({
+  id: z.string().min(1).max(100),
+  text: z.string().max(10000),
+  isCorrect: z.boolean(),
+});
+
+const ImportedQuestionSchema = z.object({
+  id: z.string().min(1).max(100),
+  sourceFile: z.string().max(255).optional().default(''),
+  text: z.string().max(20000),
+  answers: z.array(ImportedAnswerSchema).max(50),
+  correctAnswerIndices: z.array(z.number().int().min(0).max(50)).max(50),
+});
+
+export const ImportedMetaSchema = z.object({
+  baseName: z.string().min(1).max(200).optional(),
+  targetDate: z.string().regex(/^\d{4}-\d{2}-\d{2}/).max(32).optional(),
+  repeatMode: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal('spaced')]).optional(),
+  chunkConfig: z
+    .object({
+      enabled: z.boolean(),
+      chunkSize: z.number().int().min(1).max(500),
+    })
+    .optional(),
+  questions: z.array(ImportedQuestionSchema).max(MAX_ZIP_FILES),
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Mask decoder
@@ -160,9 +207,11 @@ export async function parseZipFile(file: File): Promise<ParsedZipResult> {
     if (metaFile) {
       try {
         const metaContent = await metaFile.async('string');
-        const session = JSON.parse(metaContent);
-        if (session && Array.isArray(session.questions) && session.questions.length > 0) {
-          questions.push(...session.questions);
+        if (metaContent.length <= MAX_META_JSON_BYTES) {
+          const parsedMeta = ImportedMetaSchema.safeParse(JSON.parse(metaContent));
+          if (parsedMeta.success && parsedMeta.data.questions.length > 0) {
+            questions.push(...parsedMeta.data.questions);
+          }
         }
       } catch (err) {
         console.warn('Failed to parse fallback meta.json:', err);
@@ -314,23 +363,29 @@ export async function exportQuestionsToZip(
       };
   zip.file('meta.json', JSON.stringify(sessionData, null, 2));
 
-  // 2. Add individual .txt files for standard Testownik compatibility
+  // 2. Add individual .txt files for standard Testownik compatibility (sanitized against Zip-Slip - NV-29)
+  const usedTxtNames = new Set<string>();
   questions.forEach((q, idx) => {
-    let filename = q.sourceFile ? q.sourceFile.replace(/^[\\/]+/, '') : '';
-    if (!filename || !filename.toLowerCase().endsWith('.txt')) {
+    const safeName = q.sourceFile ? sanitizeZipEntryName(q.sourceFile) : null;
+    let filename = safeName && safeName.toLowerCase().endsWith('.txt') ? safeName : '';
+    if (!filename || usedTxtNames.has(filename.toLowerCase())) {
       filename = `${String(idx + 1).padStart(3, '0')}.txt`;
     }
+    usedTxtNames.add(filename.toLowerCase());
     const txtContent = serializeQuestionToTxt(q);
     zip.file(filename, txtContent);
   });
 
-  // 3. Add images
+  // 3. Add images (sanitized basenames only, blocking traversal and meta.json overwrite - NV-29)
   for (const [imageName, blob] of Object.entries(images)) {
-    const cleanName = imageName.replace(/^[\\/]+/, '');
-    zip.file(cleanName, blob);
+    const cleanName = sanitizeZipEntryName(imageName);
+    if (!cleanName || !ALLOWED_IMAGE_EXT_RE.test(cleanName)) continue;
+    const content = typeof blob.arrayBuffer === 'function' ? await blob.arrayBuffer() : blob;
+    zip.file(cleanName, content);
   }
 
-  return await zip.generateAsync({ type: 'blob' });
+  const output = await zip.generateAsync({ type: 'arraybuffer' });
+  return new Blob([output], { type: 'application/zip' });
 }
 
 export async function exportSessionToZip(sessionId: string, session: SessionState): Promise<Blob> {
@@ -342,17 +397,41 @@ export async function importSessionFromZip(
   zipBlob: Blob,
   options?: { ephemeral?: boolean }
 ): Promise<{ sessionId: string, session: SessionState }> {
-  const data = typeof (zipBlob as any).arrayBuffer === 'function'
-    ? await (zipBlob as any).arrayBuffer()
+  if (typeof zipBlob.size === 'number' && zipBlob.size > MAX_ZIP_BYTES) {
+    throw new Error('Paczka jest zbyt duża (maksymalnie 50 MB).');
+  }
+
+  const data = typeof (zipBlob as unknown as { arrayBuffer?: () => Promise<ArrayBuffer> }).arrayBuffer === 'function'
+    ? await (zipBlob as unknown as { arrayBuffer: () => Promise<ArrayBuffer> }).arrayBuffer()
     : zipBlob;
   const zip = await JSZip.loadAsync(data);
-  
+
+  const entries = Object.entries(zip.files);
+  if (entries.length > MAX_ZIP_FILES) {
+    throw new Error(`Paczka zawiera zbyt wiele plików (maksymalnie ${MAX_ZIP_FILES}).`);
+  }
+
   const metaFile = zip.file('meta.json');
   if (!metaFile) throw new Error('Nieprawidłowy plik trybu wieloosobowego (brak meta.json)');
-  
+
   const metaContent = await metaFile.async('string');
-  const rawSession: SessionState = JSON.parse(metaContent);
-  
+  if (metaContent.length > MAX_META_JSON_BYTES) {
+    throw new Error('Plik meta.json przekracza dozwolony rozmiar.');
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(metaContent);
+  } catch {
+    throw new Error('Uszkodzony plik meta.json w paczce.');
+  }
+
+  const validated = ImportedMetaSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw new Error('Nieprawidłowa struktura meta.json w importowanej paczce.');
+  }
+  const rawSession = validated.data;
+
   // Generate a new Session ID for this imported session (so it doesn't collide if they already have it)
   const newSessionId = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
     ? crypto.randomUUID()
@@ -360,9 +439,9 @@ export async function importSessionFromZip(
 
   // Always reset progress for the imported session so the recipient starts fresh from question 1
   const cleanSession: SessionState = buildInitialSession(
-    rawSession.questions || [],
-    rawSession.repeatMode || 1,
-    rawSession.baseName || 'Baza pytań',
+    rawSession.questions,
+    rawSession.repeatMode ?? 1,
+    rawSession.baseName ?? 'Baza pytań',
     rawSession.targetDate
   );
   if (rawSession.chunkConfig) {
@@ -373,19 +452,28 @@ export async function importSessionFromZip(
     };
   }
   cleanSession.synced = false;
-  
+
   const images: Record<string, Blob> = {};
-  
-  for (const [path, file] of Object.entries(zip.files)) {
-    if (!file.dir && path !== 'meta.json') {
-      const blob = await file.async('blob');
-      images[path] = blob;
+  let totalDecompressedBytes = metaContent.length;
+
+  for (const [entryPath, file] of entries) {
+    if (file.dir || entryPath === 'meta.json' || entryPath.startsWith('__MACOSX/')) continue;
+    const safeName = sanitizeZipEntryName(entryPath);
+    if (!safeName || !ALLOWED_IMAGE_EXT_RE.test(safeName)) continue;
+
+    const blob = await file.async('blob');
+    totalDecompressedBytes += blob.size;
+    if (totalDecompressedBytes > MAX_ZIP_BYTES) {
+      throw new Error('Rozpakowana paczka przekracza maksymalny rozmiar 50 MB.');
     }
+    images[safeName] = blob;
   }
-  
+
   const { saveSessionImages } = await import('./db');
-  await saveSessionImages(newSessionId, images);
-  
+  if (Object.keys(images).length > 0) {
+    await saveSessionImages(newSessionId, images);
+  }
+
   if (options?.ephemeral) {
     await saveSessionEphemeral(cleanSession, newSessionId);
   } else {

@@ -78,7 +78,7 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({ onStartSession
     }
 
     if (targetCode) {
-      const clean = targetCode.trim().toUpperCase();
+      const clean = targetCode.replace(/\D/g, '').slice(0, 6);
       if (clean.length === 6) {
         autoJoinAttemptedRef.current = true;
         if (typeof sessionStorage !== 'undefined') {
@@ -87,16 +87,10 @@ export const MultiplayerView: React.FC<MultiplayerViewProps> = ({ onStartSession
         if (typeof window !== 'undefined' && window.location.search) {
           window.history.replaceState({}, document.title, window.location.pathname);
         }
-        toast.info(`Dołączanie do pokoju ${clean}...`);
-        joinRoom(clean, false)
-          .then(() => {
-            setView('lobby');
-            toast.success(`Dołączono do pokoju ${clean}`);
-          })
-          .catch((err) => {
-            console.error('Błąd auto-dołączania:', err);
-            toast.error('Nie udało się dołączyć do pokoju z linku');
-          });
+        // Require explicit user click to join room from deep link (NV-28)
+        setJoinCode(clean);
+        setView('join');
+        toast.info(t('multiplayer.toasts.confirmJoinFromLink', 'Kod pokoju {{code}} gotowy — kliknij „Dołącz”, aby wejść.', { code: clean }));
       }
     }
   }, [roomCode, profile, joinRoom]);

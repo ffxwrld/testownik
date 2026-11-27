@@ -102,13 +102,15 @@ export function useCreatorEngine(
     };
   }, [activeImageKey, images, existingImages, sourceSessionId]);
 
+  const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
   const handleImageUpload = (file: File) => {
-    // If it overwrites an existing image, we don't necessarily delete it from existingImages,
-    // because new images override them anyway when rendering, but to be safe:
-    if (!activeQuestion || !file.type.startsWith('image/')) return;
+    // Only allow safe raster image types (blocks SVG XSS vectors like image/svg+xml)
+    if (!activeQuestion || !ALLOWED_IMAGE_TYPES.has(file.type)) return;
     let newKey = activeImageKey;
     if (!newKey) {
-      const ext = file.name.split('.').pop() || 'png';
+      const rawExt = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const ext = ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(rawExt) ? rawExt : 'png';
       newKey = `${activeQuestion.filename}.${ext}`;
     }
     setImages(prev => {
@@ -136,7 +138,8 @@ export function useCreatorEngine(
       next.delete(activeImageKey);
       return next;
     });
-    const regex = new RegExp(`\\[img\\]${activeImageKey}\\[\\/img\\]\\s*`, 'gi');
+    const escapedKey = activeImageKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`\\[img\\]${escapedKey}\\[\\/img\\]\\s*`, 'gi');
     if (regex.test(activeQuestion.text || '')) {
       updateActiveQuestion({ text: (activeQuestion.text || '').replace(regex, '').trimEnd() });
     }

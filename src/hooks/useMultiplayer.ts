@@ -97,6 +97,7 @@ interface PackageTransferChunkPayload {
 const MULTIPLAYER_SESSION_KEY = 'testownik_multiplayer_session';
 
 interface StoredMultiplayerSession {
+  userId?: string;
   roomCode: string;
   isHost: boolean;
   raceStarted: boolean;
@@ -116,7 +117,12 @@ function getStoredMultiplayerSession(): StoredMultiplayerSession | null {
 function setStoredMultiplayerSession(data: StoredMultiplayerSession): void {
   try {
     if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(MULTIPLAYER_SESSION_KEY, JSON.stringify(data));
+      const existing = getStoredMultiplayerSession();
+      const merged: StoredMultiplayerSession = {
+        ...data,
+        userId: data.userId ?? existing?.userId,
+      };
+      sessionStorage.setItem(MULTIPLAYER_SESSION_KEY, JSON.stringify(merged));
     }
   } catch {}
 }
@@ -359,7 +365,7 @@ export const useMultiplayer = () => {
     
     updateIsHost(hostMode);
     setRoomCode(code);
-    setStoredMultiplayerSession({ roomCode: code, isHost: hostMode, raceStarted: false });
+    setStoredMultiplayerSession({ userId: profile.id, roomCode: code, isHost: hostMode, raceStarted: false });
     
     const channel = supabase.channel(`room:${code}`, {
       config: { presence: { key: profile.id }, broadcast: { ack: true } }
@@ -486,12 +492,17 @@ export const useMultiplayer = () => {
         }));
       })
       .on('broadcast', { event: 'host_migrated' }, ({ payload }: { payload: { newHostId: string; newHostUsername: string } }) => {
+        if (!payload || typeof payload.newHostId !== 'string' || !payload.newHostId) return;
+        // Active connected host cannot be unilaterally demoted by a spoofed broadcast (NV-19)
+        if (isHostRef.current && payload.newHostId !== profile.id) return;
+
         const amINewHost = payload.newHostId === profile.id;
         updateIsHost(amINewHost);
         setStoredMultiplayerSession({ roomCode: code, isHost: amINewHost, raceStarted: raceStartedRef.current, gameMode: gameModeRef.current });
 
         if (!amINewHost) {
-          toast.info(t('multiplayer.lobby.newHostNotification', 'Host opuścił pokój. Nowym gospodarzem jest {{username}}.', { username: payload.newHostUsername }));
+          const safeName = typeof payload.newHostUsername === 'string' ? payload.newHostUsername.slice(0, 60) : 'Host';
+          toast.info(t('multiplayer.lobby.newHostNotification', 'Host opuścił pokój. Nowym gospodarzem jest {{username}}.', { username: safeName }));
         }
 
         setPlayers(prev => prev.map(p => ({
@@ -500,7 +511,13 @@ export const useMultiplayer = () => {
         })));
       })
       .on('broadcast', { event: 'request_offer' }, async ({ payload }: { payload: { sender: string } }) => {
-        if (!isHostRef.current || payload.sender === profile.id) return;
+        if (!isHostRef.current || !payload || typeof payload.sender !== 'string' || payload.sender === profile.id) return;
+        // Cap concurrent peer connections & ignore unknown senders when room roster is populated (NV-24)
+        const MAX_PEERS = 32;
+        const knownMember = playersRef.current.length === 0 || playersRef.current.some(p => p.userId === payload.sender);
+        if (!knownMember) return;
+        if (!peersRef.current.has(payload.sender) && peersRef.current.size >= MAX_PEERS) return;
+
         addLog(`Otrzymano prośbę o ofertę od: ${payload.sender}`);
         const existing = peersRef.current.get(payload.sender);
         if (existing) {
@@ -522,7 +539,9 @@ export const useMultiplayer = () => {
         });
       })
       .on('broadcast', { event: 'signaling' }, async ({ payload }: { payload: SignalingPayload }) => {
-        if (payload.target !== profile.id) return;
+        if (!payload || payload.target !== profile.id || typeof payload.sender !== 'string' || !payload.sender) return;
+        const MAX_PEERS = 32;
+        if (!peersRef.current.has(payload.sender) && peersRef.current.size >= MAX_PEERS) return;
         addLog(`Sygnalizacja: ${payload.type} od ${payload.sender}`);
         const manager = initWebRTCForPeer(payload.sender);
         if (payload.type === 'offer' && payload.offer) {
@@ -539,9 +558,17 @@ export const useMultiplayer = () => {
         }
       })
       .on('broadcast', { event: 'pkg_transfer_start' }, ({ payload }: { payload: PackageTransferStartPayload }) => {
-        if (payload.target !== profile.id && payload.target !== 'all') return;
-        if (payload.totalSize > 100 * 1024 * 1024) {
-          addLog(`Odrzucono paczkę: zbyt duża (${Math.round(payload.totalSize / 1024 / 1024)} MB). Limit to 100 MB.`);
+        // Host should never accept package injections from guests (NV-19)
+        if (isHostRef.current) return;
+        if (!payload || (payload.target !== profile.id && payload.target !== 'all')) return;
+        const MAX_PKG_BYTES = 50 * 1024 * 1024; // 50 MB
+        const MAX_PKG_CHUNKS = 4000;
+        if (
+          !Number.isInteger(payload.totalSize) || payload.totalSize <= 0 || payload.totalSize > MAX_PKG_BYTES ||
+          !Number.isInteger(payload.totalChunks) || payload.totalChunks <= 0 || payload.totalChunks > MAX_PKG_CHUNKS
+        ) {
+          addLog(`Odrzucono paczkę: nieprawidłowe metadane transferu.`);
+          incomingSupabasePkgRef.current = null;
           return;
         }
         addLog(`Pobieranie paczki przez relay (${Math.round(payload.totalSize / 1024)} KB)...`);
@@ -553,15 +580,40 @@ export const useMultiplayer = () => {
         setPlayers(prev => prev.map(p => p.userId === profile.id ? { ...p, progress: 0, status: 'downloading' } : p));
       })
       .on('broadcast', { event: 'pkg_transfer_chunk' }, ({ payload }: { payload: PackageTransferChunkPayload }) => {
-        if (payload.target !== profile.id && payload.target !== 'all') return;
+        if (isHostRef.current) return;
+        if (!payload || (payload.target !== profile.id && payload.target !== 'all')) return;
         const current = incomingSupabasePkgRef.current;
         if (!current) return;
+        if (
+          !Number.isInteger(payload.chunkIndex) ||
+          payload.chunkIndex < 0 ||
+          payload.chunkIndex >= current.totalChunks ||
+          typeof payload.data !== 'string'
+        ) {
+          return;
+        }
 
-        const binaryStr = atob(payload.data);
-        const len = binaryStr.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) {
-          bytes[i] = binaryStr.charCodeAt(i);
+        let bytes: Uint8Array;
+        try {
+          const binaryStr = atob(payload.data);
+          const len = binaryStr.length;
+          bytes = new Uint8Array(len);
+          for (let i = 0; i < len; i++) {
+            bytes[i] = binaryStr.charCodeAt(i);
+          }
+        } catch {
+          return;
+        }
+
+        // Enforce declared totalSize bound to prevent OOM / TypedArray RangeError (NV-23)
+        let accumulated = bytes.byteLength;
+        for (const [idx, existing] of current.chunks.entries()) {
+          if (idx !== payload.chunkIndex) accumulated += existing.byteLength;
+        }
+        if (accumulated > current.totalSize) {
+          addLog('Odrzucono paczkę: przekroczono deklarowany rozmiar.');
+          incomingSupabasePkgRef.current = null;
+          return;
         }
         current.chunks.set(payload.chunkIndex, bytes);
 
@@ -581,34 +633,46 @@ export const useMultiplayer = () => {
           let offset = 0;
           for (let i = 0; i < current.totalChunks; i++) {
             const chunkBytes = current.chunks.get(i);
-            if (chunkBytes) {
-              completeArray.set(chunkBytes, offset);
-              offset += chunkBytes.byteLength;
+            if (!chunkBytes || offset + chunkBytes.byteLength > completeArray.byteLength) {
+              incomingSupabasePkgRef.current = null;
+              return;
             }
+            completeArray.set(chunkBytes, offset);
+            offset += chunkBytes.byteLength;
           }
-          const blob = new Blob([completeArray]);
+          const blob = new Blob([completeArray.subarray(0, offset)]);
           incomingSupabasePkgRef.current = null;
           setReceivedFile(blob);
         }
       })
       .on('broadcast', { event: 'progress_update' }, ({ payload }: { payload: ProgressUpdatePayload }) => {
+        if (!payload || typeof payload.userId !== 'string') return;
+        const safeProgress = typeof payload.progress === 'number' && Number.isFinite(payload.progress)
+          ? Math.max(0, Math.min(100, payload.progress))
+          : 0;
+        const validStatuses = new Set(['joined', 'downloading', 'ready', 'disconnected']);
+        const safeStatus = payload.status && validStatuses.has(payload.status) ? payload.status : undefined;
         setPlayers(prev => prev.map(p => 
           p.userId === payload.userId 
-            ? { ...p, progress: payload.progress, status: payload.status || p.status } 
+            ? { ...p, progress: safeProgress, status: safeStatus || p.status } 
             : p
         ));
       })
       .on('broadcast', { event: 'change_game_mode' }, ({ payload }: { payload: { mode: MultiplayerGameMode } }) => {
-        if (payload?.mode) {
+        const validModes = new Set<MultiplayerGameMode>(['race', 'tug_of_war', 'poker']);
+        if (payload?.mode && validModes.has(payload.mode)) {
           setGameModeState(payload.mode);
           gameModeRef.current = payload.mode;
         }
       })
       .on('broadcast', { event: 'tug_pull' }, ({ payload }: { payload: TugPullPayload }) => {
         if (isHostRef.current) {
+          if (!payload || typeof payload.delta !== 'number' || !Number.isFinite(payload.delta)) return;
           const current = tugStateRef.current;
           if (current.winner) return;
-          const newPos = Math.max(-100, Math.min(100, current.ropePosition + payload.delta));
+          // Clamp pull delta to valid per-question range to prevent instant-knockout spoofing (NV-22)
+          const clampedDelta = Math.max(-25, Math.min(25, payload.delta));
+          const newPos = Math.max(-100, Math.min(100, current.ropePosition + clampedDelta));
           let winner: 'A' | 'B' | null = null;
           let winReason: 'knockout' | null = null;
           if (newPos <= -100) {
@@ -633,17 +697,24 @@ export const useMultiplayer = () => {
         }
       })
       .on('broadcast', { event: 'tug_sync' }, ({ payload }: { payload: TugSyncPayload }) => {
+        if (!payload || typeof payload !== 'object' || typeof payload.ropePosition !== 'number' || !Number.isFinite(payload.ropePosition)) return;
         setTugState(payload);
       })
       .on('broadcast', { event: 'poker_sync' }, ({ payload }: { payload: PokerState }) => {
+        if (!payload || typeof payload !== 'object' || typeof payload.phase !== 'string' || !payload.chips || typeof payload.chips !== 'object') return;
         setPokerState(payload);
         pokerStateRef.current = payload;
       })
       .on('broadcast', { event: 'poker_wager' }, ({ payload }: { payload: { userId: string; amount: number } }) => {
+        if (!payload || typeof payload.userId !== 'string' || typeof payload.amount !== 'number' || !Number.isFinite(payload.amount)) return;
+        const currentPhase = pokerStateRef.current.phase;
+        if (currentPhase !== 'wager') return;
+        const balance = pokerStateRef.current.chips[payload.userId] ?? 1000;
+        const safeAmount = Math.max(10, Math.min(balance, Math.round(payload.amount)));
         setPokerState(prev => {
           const updated = {
             ...prev,
-            wagers: { ...prev.wagers, [payload.userId]: payload.amount }
+            wagers: { ...prev.wagers, [payload.userId]: safeAmount }
           };
           pokerStateRef.current = updated;
           return updated;
@@ -651,7 +722,7 @@ export const useMultiplayer = () => {
         if (isHostRef.current) {
           const current = pokerStateRef.current;
           if (current.phase === 'wager') {
-            const nextWagers = { ...current.wagers, [payload.userId]: payload.amount };
+            const nextWagers = { ...current.wagers, [payload.userId]: safeAmount };
             const activeUserIds = playersRef.current.length > 0
               ? playersRef.current.map(p => p.userId)
               : (profile?.id ? [profile.id] : []);
@@ -675,6 +746,13 @@ export const useMultiplayer = () => {
         }
       })
       .on('broadcast', { event: 'poker_answer' }, ({ payload }: { payload: { userId: string; selectedIndices: number[]; isCorrect: boolean } }) => {
+        if (
+          !payload ||
+          typeof payload.userId !== 'string' ||
+          !Array.isArray(payload.selectedIndices) ||
+          typeof payload.isCorrect !== 'boolean'
+        ) return;
+        if (pokerStateRef.current.phase !== 'answering') return;
         setPokerState(prev => {
           const updated = {
             ...prev,
@@ -696,10 +774,11 @@ export const useMultiplayer = () => {
               const roundResults: Record<string, { isCorrect: boolean; chipDelta: number }> = {};
               const newChips = { ...current.chips };
               activeUserIds.forEach(uid => {
-                const wager = current.wagers[uid] || 50;
+                const rawWager = current.wagers[uid] ?? 50;
+                const currentBal = newChips[uid] ?? 1000;
+                const wager = Math.max(10, Math.min(currentBal, Number.isFinite(rawWager) ? rawWager : 50));
                 const isCorrect = pokerAnswersCorrectRef.current[uid] ?? false;
                 const chipDelta = isCorrect ? wager : -wager;
-                const currentBal = newChips[uid] ?? 1000;
                 const nextBal = Math.max(0, currentBal + chipDelta);
                 newChips[uid] = nextBal === 0 ? 100 : nextBal;
                 roundResults[uid] = { isCorrect, chipDelta };
@@ -815,16 +894,26 @@ export const useMultiplayer = () => {
         setRematchEventCount(c => c + 1);
       })
       .on('broadcast', { event: 'test_progress' }, ({ payload }: { payload: TestProgressPayload }) => {
+        if (!payload || typeof payload.userId !== 'string') return;
+        const safeProgress = typeof payload.progress === 'number' && Number.isFinite(payload.progress)
+          ? Math.max(0, Math.min(100, payload.progress))
+          : 0;
+        const safeAccuracy = typeof payload.accuracy === 'number' && Number.isFinite(payload.accuracy)
+          ? Math.max(0, Math.min(100, payload.accuracy))
+          : undefined;
+        const safeTime = typeof payload.timeSeconds === 'number' && Number.isFinite(payload.timeSeconds)
+          ? Math.max(0, Math.min(86400, payload.timeSeconds))
+          : undefined;
+
         setPlayers(prev => prev.map(p => 
           p.userId === payload.userId 
             ? { 
                 ...p, 
-                progress: payload.progress,
-                accuracy: payload.accuracy !== undefined ? payload.accuracy : p.accuracy,
-                timeSeconds: payload.timeSeconds !== undefined ? payload.timeSeconds : p.timeSeconds,
-                finishedAt: payload.finishedAt !== undefined 
-                  ? (p.finishedAt ? Math.min(p.finishedAt, payload.finishedAt) : payload.finishedAt)
-                  : (payload.progress >= 100 && !p.finishedAt ? Date.now() : p.finishedAt),
+                progress: safeProgress,
+                accuracy: safeAccuracy !== undefined ? safeAccuracy : p.accuracy,
+                timeSeconds: safeTime !== undefined ? safeTime : p.timeSeconds,
+                // Always stamp finish time locally instead of trusting spoofable caller finishedAt (NV-22)
+                finishedAt: safeProgress >= 100 && !p.finishedAt ? Date.now() : p.finishedAt,
               } 
             : p
         ));
@@ -853,12 +942,16 @@ export const useMultiplayer = () => {
     });
   }, [profile, cleanup, initWebRTCForPeer, addLog]);
 
-  // Auto-reconnect to room after unexpected page refresh
+  // Auto-reconnect to room after unexpected page refresh — strictly scoped to same userId (NV-25)
   useEffect(() => {
     if (!profile || hasReconnectedRef.current || roomCode) return;
 
     const stored = getStoredMultiplayerSession();
     if (stored?.roomCode) {
+      if (!stored.userId || stored.userId !== profile.id) {
+        clearStoredMultiplayerSession();
+        return;
+      }
       hasReconnectedRef.current = true;
       if (stored.gameMode) {
         setGameModeState(stored.gameMode);
@@ -871,6 +964,26 @@ export const useMultiplayer = () => {
       joinRoom(stored.roomCode, stored.isHost);
     }
   }, [profile, roomCode, joinRoom]);
+
+  // Teardown active room, channels, and stored session immediately on logout (NV-25)
+  useEffect(() => {
+    const handleLogout = () => {
+      cleanup();
+      clearStoredMultiplayerSession();
+      hasReconnectedRef.current = false;
+      setRoomCode(null);
+      setPlayers([]);
+      updateIsHost(false);
+      setReceivedFile(null);
+      setRaceStarted(false);
+      raceStartedRef.current = false;
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('testownik-auth-logout', handleLogout);
+      return () => window.removeEventListener('testownik-auth-logout', handleLogout);
+    }
+  }, [cleanup, updateIsHost]);
 
   // Prevent accidental page refresh / tab close during active room or race
   useEffect(() => {

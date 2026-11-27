@@ -12,7 +12,7 @@ export function useFriends() {
     error,
     isLoading,
     mutate
-  } = useSWR<FriendData[]>(user ? 'friends' : null, getFriends);
+  } = useSWR<FriendData[]>(user ? ['friends', user.id] : null, getFriends);
 
   const handleSendRequest = async (addresseeId: string) => {
     await sendFriendRequest(addresseeId);

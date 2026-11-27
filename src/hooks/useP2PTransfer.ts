@@ -129,7 +129,21 @@ export function useP2PTransfer(): UseP2PTransferReturn {
     setErrorMessage(null);
     setReceivedSession(null);
 
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate 6-digit code using CSPRNG instead of Math.random() (NV-20)
+    const generateSecureCode = (): string => {
+      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        const buf = new Uint32Array(1);
+        const maxUnbiased = Math.floor(0xffffffff / 900000) * 900000;
+        let val = 0;
+        do {
+          crypto.getRandomValues(buf);
+          val = buf[0];
+        } while (val >= maxUnbiased);
+        return String(100000 + (val % 900000));
+      }
+      return Math.floor(100000 + Math.random() * 900000).toString();
+    };
+    const code = generateSecureCode();
     setRoomCode(code);
     setStatus('waiting_for_peer');
 
@@ -139,6 +153,13 @@ export function useP2PTransfer(): UseP2PTransferReturn {
     channelRef.current = channel;
 
     let transferStarted = false;
+    let fallbackStarted = false;
+
+    const triggerSupabaseFallback = (zipBlob: Blob) => {
+      if (fallbackStarted) return;
+      fallbackStarted = true;
+      return sendViaSupabaseChunks(zipBlob);
+    };
 
     const initiateTransfer = async () => {
       if (transferStarted) return;
@@ -167,7 +188,7 @@ export function useP2PTransfer(): UseP2PTransferReturn {
             } else if (state === 'failed' || state === 'disconnected') {
               if (!manager.isConnected()) {
                 console.warn('[P2P] WebRTC connection failed, switching to Supabase Realtime fallback');
-                sendViaSupabaseChunks(zipBlob);
+                triggerSupabaseFallback(zipBlob);
               }
             }
           },
@@ -188,7 +209,7 @@ export function useP2PTransfer(): UseP2PTransferReturn {
         const fallbackTimer = setTimeout(() => {
           if (!manager.isConnected()) {
             console.log('[P2P] DataChannel open timeout. Falling back to Supabase broadcast chunks...');
-            sendViaSupabaseChunks(zipBlob);
+            triggerSupabaseFallback(zipBlob);
           }
         }, 6000);
 
@@ -204,7 +225,7 @@ export function useP2PTransfer(): UseP2PTransferReturn {
         } catch (sendErr) {
           console.warn('[P2P] sendFile on DataChannel failed, trying Supabase fallback:', sendErr);
           clearTimeout(fallbackTimer);
-          await sendViaSupabaseChunks(zipBlob);
+          await triggerSupabaseFallback(zipBlob);
         }
       } catch (err) {
         console.error('Error starting transfer:', err);
@@ -323,39 +344,83 @@ export function useP2PTransfer(): UseP2PTransferReturn {
           }
         })
         .on('broadcast', { event: 'pkg_transfer_start' }, ({ payload }) => {
+          const totalChunks = Number(payload?.totalChunks);
+          const totalSize = Number(payload?.totalSize);
+          const MAX_P2P_BYTES = 50 * 1024 * 1024; // 50 MB
+          const MAX_P2P_CHUNKS = 4000;
+          if (
+            !Number.isInteger(totalChunks) || totalChunks <= 0 || totalChunks > MAX_P2P_CHUNKS ||
+            !Number.isInteger(totalSize) || totalSize <= 0 || totalSize > MAX_P2P_BYTES
+          ) {
+            console.warn('[P2P] Rejected invalid pkg_transfer_start metadata', payload);
+            incomingChunksRef.current = null;
+            return;
+          }
           incomingChunksRef.current = {
-            totalChunks: payload.totalChunks,
-            totalSize: payload.totalSize,
+            totalChunks,
+            totalSize,
             received: new Map()
           };
           setStatus('transferring');
           setProgress(0);
         })
         .on('broadcast', { event: 'pkg_transfer_chunk' }, async ({ payload }) => {
-          if (!incomingChunksRef.current) return;
-          const { chunkIndex, data } = payload;
-          const binary = atob(data);
-          const bytes = new Uint8Array(binary.length);
-          for (let i = 0; i < binary.length; i++) {
-            bytes[i] = binary.charCodeAt(i);
+          const current = incomingChunksRef.current;
+          if (!current) return;
+          const { chunkIndex, data } = payload ?? {};
+          if (
+            !Number.isInteger(chunkIndex) ||
+            chunkIndex < 0 ||
+            chunkIndex >= current.totalChunks ||
+            typeof data !== 'string'
+          ) {
+            return;
           }
-          incomingChunksRef.current.received.set(chunkIndex, bytes);
+          let bytes: Uint8Array;
+          try {
+            const binary = atob(data);
+            bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+              bytes[i] = binary.charCodeAt(i);
+            }
+          } catch {
+            return;
+          }
+          let accumulated = bytes.byteLength;
+          for (const [idx, existing] of current.received.entries()) {
+            if (idx !== chunkIndex) accumulated += existing.byteLength;
+          }
+          if (accumulated > current.totalSize) {
+            console.warn('[P2P] Received chunks exceed declared totalSize; aborting transfer');
+            incomingChunksRef.current = null;
+            setStatus('error');
+            setErrorMessage('Błąd integralności odbieranej paczki.');
+            resolve(null);
+            return;
+          }
+          current.received.set(chunkIndex, bytes);
 
-          const count = incomingChunksRef.current.received.size;
-          const total = incomingChunksRef.current.totalChunks;
+          const count = current.received.size;
+          const total = current.totalChunks;
           setProgress(Math.min(99, Math.round((count / total) * 100)));
 
           if (count === total) {
-            const fullArray = new Uint8Array(incomingChunksRef.current.totalSize);
+            const fullArray = new Uint8Array(current.totalSize);
             let offset = 0;
             for (let i = 0; i < total; i++) {
-              const chunk = incomingChunksRef.current.received.get(i);
-              if (chunk) {
-                fullArray.set(chunk, offset);
-                offset += chunk.byteLength;
+              const chunk = current.received.get(i);
+              if (!chunk || offset + chunk.byteLength > fullArray.byteLength) {
+                incomingChunksRef.current = null;
+                setStatus('error');
+                setErrorMessage('Uszkodzone dane paczki.');
+                resolve(null);
+                return;
               }
+              fullArray.set(chunk, offset);
+              offset += chunk.byteLength;
             }
-            const blob = new Blob([fullArray]);
+            incomingChunksRef.current = null;
+            const blob = new Blob([fullArray.subarray(0, offset)]);
             await handleFinishedBlob(blob);
           }
         });

@@ -6,17 +6,13 @@ export type PeerConnectionCallbacks = {
   onConnectionStateChange: (state: RTCPeerConnectionState) => void;
 };
 
-const TURN_URL = import.meta.env.VITE_TURN_URL || 'openrelay.metered.ca';
-const TURN_USER = import.meta.env.VITE_TURN_USERNAME || 'openrelayproject';
-const TURN_CRED = import.meta.env.VITE_TURN_CREDENTIAL || 'openrelayproject';
-
-if (import.meta.env.PROD && !import.meta.env.VITE_TURN_URL) {
-  console.warn(
-    '[WebRTC] Running in production without dedicated VITE_TURN_URL. Public OpenRelay fallback may be subject to rate-limiting.'
-  );
-}
+const TURN_URL = (import.meta.env.VITE_TURN_URL || '').trim();
+const TURN_USER = (import.meta.env.VITE_TURN_USERNAME || '').trim();
+const TURN_CRED = (import.meta.env.VITE_TURN_CREDENTIAL || '').trim();
 
 const ICE_GATHERING_TIMEOUT_MS = 1000;
+const MAX_ICE_CANDIDATES = 64;
+const MAX_TRANSFER_BYTES = 50 * 1024 * 1024; // 50 MB
 
 export class WebRTCManager {
   private pc: RTCPeerConnection;
@@ -30,15 +26,20 @@ export class WebRTCManager {
   public onFileReceived?: (blob: Blob, metadata: Record<string, unknown>) => void;
 
   constructor(private callbacks: PeerConnectionCallbacks) {
-    this.pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:global.stun.twilio.com:3478' },
-        { urls: `turn:${TURN_URL}:80`, username: TURN_USER, credential: TURN_CRED },
-        { urls: `turn:${TURN_URL}:443`, username: TURN_USER, credential: TURN_CRED },
+    const iceServers: RTCIceServer[] = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:global.stun.twilio.com:3478' },
+    ];
+
+    // Only configure TURN when operator explicitly supplies credentials; prefer TLS (turns:) (NV-21)
+    if (TURN_URL && TURN_USER && TURN_CRED) {
+      iceServers.push(
+        { urls: `turns:${TURN_URL}:443?transport=tcp`, username: TURN_USER, credential: TURN_CRED },
         { urls: `turn:${TURN_URL}:443?transport=tcp`, username: TURN_USER, credential: TURN_CRED }
-      ]
-    });
+      );
+    }
+
+    this.pc = new RTCPeerConnection({ iceServers });
 
     this.pc.onicecandidate = (event) => {
       if (event.candidate) {
@@ -135,7 +136,7 @@ export class WebRTCManager {
       } catch (e) {
         console.error('Failed to add ICE candidate', e);
       }
-    } else {
+    } else if (this.iceCandidateQueue.length < MAX_ICE_CANDIDATES) {
       this.iceCandidateQueue.push(candidate);
     }
   }
@@ -146,17 +147,33 @@ export class WebRTCManager {
 
     this.dataChannel.onmessage = (event) => {
       if (typeof event.data === 'string') {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'metadata') {
-          if (msg.size > 100 * 1024 * 1024) throw new Error("File too large (max 100MB)");
-          this.expectedSize = msg.size;
-          this.receiveBuffer = [];
-          this.receivedBytes = 0;
-          if (this.onProgress) this.onProgress(0);
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg && msg.type === 'metadata') {
+            if (typeof msg.size !== 'number' || !Number.isFinite(msg.size) || msg.size <= 0 || msg.size > MAX_TRANSFER_BYTES) {
+              console.warn('[WebRTC] Rejected invalid metadata size:', msg.size);
+              this.expectedSize = 0;
+              this.receiveBuffer = [];
+              this.receivedBytes = 0;
+              return;
+            }
+            this.expectedSize = msg.size;
+            this.receiveBuffer = [];
+            this.receivedBytes = 0;
+            if (this.onProgress) this.onProgress(0);
+          }
+        } catch {
+          console.warn('[WebRTC] Ignored malformed JSON control frame');
         }
       } else if (event.data instanceof ArrayBuffer) {
-        if (this.receivedBytes + event.data.byteLength > 100 * 1024 * 1024) {
-          throw new Error("Maximum receive buffer size exceeded");
+        if (this.expectedSize <= 0) return;
+        const limit = Math.min(this.expectedSize, MAX_TRANSFER_BYTES);
+        if (this.receivedBytes + event.data.byteLength > limit) {
+          console.warn('[WebRTC] Receive buffer exceeded declared/max size; aborting transfer');
+          this.receiveBuffer = [];
+          this.expectedSize = 0;
+          this.receivedBytes = 0;
+          return;
         }
         this.receiveBuffer.push(new Uint8Array(event.data));
         this.receivedBytes += event.data.byteLength;

@@ -34,7 +34,11 @@ export class GlobalErrorBoundary extends Component<Props, State> {
       localStorage.removeItem('testownik_multiplayer_session');
       sessionStorage.clear();
     } catch {}
-    window.location.href = '/';
+    if (window.location.protocol === 'file:') {
+      window.location.reload();
+    } else {
+      window.location.href = '/';
+    }
   };
 
   render(): ReactNode {

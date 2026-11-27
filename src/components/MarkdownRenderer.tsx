@@ -14,13 +14,38 @@ interface MarkdownRendererProps {
 }
 
 const remarkPlugins = [remarkMath];
-const rehypePlugins = [rehypeKatex];
+const rehypePlugins = [[rehypeKatex, { trust: false, maxSize: 10, maxExpand: 100 }]] as const;
 
-const urlTransform = (url: string) => {
-  if (url.startsWith('blob:') || url.startsWith('data:image/')) {
-    return url;
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=]+$/i;
+
+export const safeUrlTransform = (
+  url: string,
+  key?: string,
+  node?: { tagName?: string }
+): string => {
+  if (key === 'src' && node?.tagName === 'img') {
+    if (url.startsWith('blob:') || SAFE_DATA_IMAGE_RE.test(url)) {
+      return url;
+    }
   }
   return defaultUrlTransform(url);
+};
+
+export const processImgTags = (
+  content: string,
+  imageUrls: Record<string, string>
+): string => {
+  return content.replace(/\[img\](.*?)\[\/img\]/gi, (_, filename: string) => {
+    const cleanFilename = filename.trim();
+    const key = Object.keys(imageUrls).find(k => k.toLowerCase() === cleanFilename.toLowerCase());
+    const safeAlt = cleanFilename.replace(/[[\]\\()<>]/g, '');
+    if (key) {
+      const safeUrl = imageUrls[key].replace(/[<>()\s]/g, '');
+      return `![${safeAlt}](<${safeUrl}>)`;
+    }
+    const safeFallback = cleanFilename.replace(/[[\]\\()<> \t\r\n]/g, '');
+    return `![${safeAlt}](<${safeFallback}>)`;
+  });
 };
 
 interface InteractiveImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
@@ -110,25 +135,19 @@ export const MarkdownRenderer: FC<MarkdownRendererProps> = memo(({
     [onImageClick]
   );
 
-  const processedContent = useMemo(() => {
-    // Replace [img]...[/img] with ![image](...)
-    // Also inject the resolved blob URL if available
-    return content.replace(/\[img\](.*?)\[\/img\]/gi, (_, filename) => {
-      const cleanFilename = filename.trim();
-      const key = Object.keys(imageUrls).find(k => k.toLowerCase() === cleanFilename.toLowerCase());
-      const url = key ? imageUrls[key] : cleanFilename;
-      return `![${cleanFilename}](${url})`;
-    });
-  }, [content, imageUrls]);
+  const processedContent = useMemo(
+    () => processImgTags(content, imageUrls),
+    [content, imageUrls]
+  );
 
   return (
     <>
       <div className={`markdown-body break-words [word-break:break-word] ${className}`}>
         <ReactMarkdown
           remarkPlugins={remarkPlugins}
-          rehypePlugins={rehypePlugins}
+          rehypePlugins={rehypePlugins as unknown as Parameters<typeof ReactMarkdown>[0]['rehypePlugins']}
           components={markdownComponents}
-          urlTransform={urlTransform}
+          urlTransform={safeUrlTransform}
         >
           {processedContent}
         </ReactMarkdown>

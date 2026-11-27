@@ -79,12 +79,12 @@ export const LearnView: FC<LearnViewProps> = ({
       try {
         const params = new URLSearchParams(window.location.search);
         const code = params.get('share') || params.get('receive');
-        if (code && code.trim().length === 6) {
-          const clean = code.trim().toUpperCase();
+          if (code && code.replace(/\D/g, '').length === 6) {
+          const clean = code.replace(/\D/g, '').slice(0, 6);
           window.history.replaceState({}, document.title, window.location.pathname);
           setInitialReceiveCode(clean);
           setShowReceiveModal(true);
-          toast.info(t('receive.receivingWithCode', 'Odbieranie bazy pytań kodem {{code}}...', { code: clean }));
+          toast.info(t('receive.confirmCodeToast', 'Kod {{code}} gotowy — potwierdź odbiór bazy w oknie.', { code: clean }));
         }
       } catch {
         // ignore
@@ -561,7 +561,7 @@ export const LearnView: FC<LearnViewProps> = ({
       {showReceiveModal && createPortal(
         <ReceiveModal 
           initialCode={initialReceiveCode || undefined}
-          autoStart={Boolean(initialReceiveCode)}
+          autoStart={false}
           onClose={() => {
             setShowReceiveModal(false);
             setInitialReceiveCode(null);

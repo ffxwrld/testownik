@@ -1,19 +1,28 @@
 import { Question } from '../models/types';
 
-export function exportSessionToPrint(
+export function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildPrintHtml(
   baseName: string,
   questions: Question[],
   mode: 'study' | 'compendium'
-) {
-  if (!questions || questions.length === 0) return;
+): string {
+  const safeBaseName = escapeHtml(baseName);
 
   // Generuj HTML
-  const html = `
+  return `
     <!DOCTYPE html>
     <html lang="pl">
     <head>
       <meta charset="UTF-8">
-      <title>${baseName} - Arkusz Nauki</title>
+      <title>${safeBaseName} - Arkusz Nauki</title>
       <style>
         :root {
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
@@ -111,7 +120,7 @@ export function exportSessionToPrint(
       </style>
     </head>
     <body>
-      <h1>${baseName}</h1>
+      <h1>${safeBaseName}</h1>
       <div class="meta">Wygenerowano z Testownika | Liczba pytań: ${questions.length}</div>
       
       <div class="questions-container">
@@ -119,14 +128,14 @@ export function exportSessionToPrint(
           const letterMap = ['A', 'B', 'C', 'D', 'E', 'F'];
           return `
             <div class="question-block">
-              <div class="question-title">${i + 1}. ${q.text.replace(/\n/g, '<br/>')}</div>
+              <div class="question-title">${i + 1}. ${escapeHtml(q.text).replace(/\n/g, '<br/>')}</div>
               <ul class="answers">
                 ${q.answers.map((a, j) => {
                   const isCorrect = mode === 'compendium' && a.isCorrect;
                   return `
                     <li class="answer-item ${isCorrect ? 'correct-answer' : ''}">
                       <span class="answer-letter">${letterMap[j] || '•'}.</span>
-                      <span>${a.text}</span>
+                      <span>${escapeHtml(a.text)}</span>
                     </li>
                   `;
                 }).join('')}
@@ -167,6 +176,16 @@ export function exportSessionToPrint(
     </body>
     </html>
   `;
+}
+
+export function exportSessionToPrint(
+  baseName: string,
+  questions: Question[],
+  mode: 'study' | 'compendium'
+) {
+  if (!questions || questions.length === 0) return;
+
+  const html = buildPrintHtml(baseName, questions, mode);
 
   const printWindow = window.open('', '_blank');
   if (printWindow) {

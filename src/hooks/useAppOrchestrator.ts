@@ -11,6 +11,8 @@ import {
   buildInitialSession,
   loadSession,
   saveSession,
+  saveSessionEphemeral,
+  isEphemeralSession,
   deleteSession,
   deleteEphemeralSession,
   getCurrentSessionId,
@@ -173,7 +175,7 @@ export function useAppOrchestrator() {
           duration: Infinity,
           action: {
             label: t('updater.downloadBtn'),
-            onClick: () => window.open('https://github.com/ffxwrld/testownik/releases/latest', '_blank'),
+            onClick: () => window.open('https://github.com/ffxwrld/testownik/releases/latest', '_blank', 'noopener,noreferrer'),
           },
         });
       });
@@ -263,7 +265,11 @@ export function useAppOrchestrator() {
         updatedAt: new Date().toISOString(),
       };
 
-      await saveSession(resetSession, id);
+      if (isEphemeralSession(id)) {
+        await saveSessionEphemeral(resetSession, id);
+      } else {
+        await saveSession(resetSession, id);
+      }
       setSession(resetSession);
       setCurrentSessionId(id);
       setPhase('test');

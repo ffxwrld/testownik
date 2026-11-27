@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { Session, User } from '@supabase/supabase-js';
 import { toast } from 'sonner';
 import i18n from '../i18n/config';
+import { clearAllLocalUserData } from '../utils/session';
 
 let currentSession: Session | null = null;
 let currentUser: User | null = null;
@@ -51,6 +52,7 @@ function notifyAuthListeners() {
 }
 
 function updateGlobalAuth(session: Session | null) {
+  const previousUserId = currentUser?.id ?? null;
   currentSession = session;
   currentUser = session?.user ?? null;
   isInitialized = true;
@@ -59,6 +61,17 @@ function updateGlobalAuth(session: Session | null) {
       localStorage.setItem('testownik_user_email', session.user.email);
     } catch {
       // ignore
+    }
+  } else if (!session && previousUserId) {
+    // Passive SIGNED_OUT / token expiration: notify listeners & clear email/multiplayer session (NV-25)
+    try {
+      localStorage.removeItem('testownik_user_email');
+      sessionStorage.removeItem('testownik_multiplayer_session');
+    } catch {
+      // ignore
+    }
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('testownik-auth-logout'));
     }
   }
   notifyAuthListeners();
@@ -143,11 +156,7 @@ export function useAuth() {
   };
 
   const signOut = async () => {
-    try {
-      localStorage.removeItem('testownik_user_email');
-    } catch {
-      // ignore
-    }
+    await clearAllLocalUserData();
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
   };

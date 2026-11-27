@@ -1,9 +1,36 @@
-const { app, BrowserWindow, Menu } = require('electron');
+const { app, BrowserWindow, Menu, shell, session } = require('electron');
 const path = require('path');
+const { fileURLToPath } = require('url');
 const { autoUpdater } = require('electron-updater');
 
 /** @type {BrowserWindow | null} */
 let mainWindow = null;
+
+const ALLOWED_EXTERNAL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:']);
+
+function isSafeExternalUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return ALLOWED_EXTERNAL_PROTOCOLS.has(parsed.protocol);
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedAppUrl(rawUrl, isDev, startUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (isDev) {
+      return parsed.origin === new URL(startUrl).origin;
+    }
+    if (parsed.protocol !== 'file:') return false;
+    const expectedPath = path.resolve(path.join(__dirname, '../dist/index.html'));
+    const actualPath = path.resolve(fileURLToPath(parsed));
+    return actualPath === expectedPath;
+  } catch {
+    return false;
+  }
+}
 
 function createWindow() {
   const isMac = process.platform === 'darwin';
@@ -24,6 +51,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
@@ -43,21 +71,25 @@ function createWindow() {
     mainWindow = null;
   });
 
-  // Block unauthorized popup windows
+  // Block unauthorized popup windows; only forward safe external schemes
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    require('electron').shell.openExternal(url);
+    if (isSafeExternalUrl(url)) {
+      shell.openExternal(url);
+    }
     return { action: 'deny' };
   });
 
-  // Prevent navigation to external sites inside the app window
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const isLocalhost = url.startsWith('http://localhost:5173');
-    const isFile = url.startsWith('file://') && url.includes('/dist/index.html');
-    if (!isLocalhost && !isFile) {
+  // Prevent navigation/redirects to external or local non-app URLs inside the app window
+  const handleNavigation = (event, url) => {
+    if (!isAllowedAppUrl(url, isDev, startUrl)) {
       event.preventDefault();
-      require('electron').shell.openExternal(url);
+      if (isSafeExternalUrl(url)) {
+        shell.openExternal(url);
+      }
     }
-  });
+  };
+  mainWindow.webContents.on('will-navigate', handleNavigation);
+  mainWindow.webContents.on('will-redirect', handleNavigation);
 
   mainWindow.webContents.on('will-prevent-unload', (event) => {
     const { dialog } = require('electron');
@@ -124,27 +156,30 @@ function createMenu() {
 let downloadedUpdatePath = null;
 
 app.on('ready', () => {
+  // Deny browser permissions by default (camera, mic, geolocation, notifications, etc.)
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+  session.defaultSession.setPermissionCheckHandler(() => false);
+
   createWindow();
   
   autoUpdater.autoInstallOnAppQuit = false;
-  if (process.platform === 'darwin') {
-    autoUpdater.autoDownload = false;
-  }
+  // Disable automatic binary download/execution on all platforms until builds are code-signed (NV-02)
+  autoUpdater.autoDownload = false;
   
   autoUpdater.on('update-downloaded', (info) => {
     downloadedUpdatePath = info.downloadedFile;
     if (mainWindow) {
-      mainWindow.webContents.send('update-downloaded', info);
+      mainWindow.webContents.send('update-downloaded', { version: info?.version });
     }
   });
 
   autoUpdater.on('update-available', (info) => {
     if (mainWindow) {
-      if (process.platform === 'darwin') {
-        mainWindow.webContents.send('update-available-mac', info);
-      } else {
-        mainWindow.webContents.send('update-available', info);
-      }
+      const safeInfo = { version: info?.version };
+      // Notify user with a manual download link instead of silently downloading unsigned binaries
+      mainWindow.webContents.send('update-available-mac', safeInfo);
     }
   });
 
