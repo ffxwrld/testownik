@@ -12,6 +12,7 @@ import { useMultiplayerContext } from '../../contexts/MultiplayerContext';
 import { cn } from '../../utils/cn';
 
 import { AppPhase } from '../../hooks/useAppOrchestrator';
+import { LiquidGlassTabBar, LiquidGlassTabItem } from './LiquidGlassTabBar';
 
 export type MainLayoutNavTarget = AppPhase | 'settings';
 
@@ -35,6 +36,10 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
       toast.warning(t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.'));
       return;
     }
+    if (target === currentPhase) {
+      mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     onNavigate?.(target);
   };
 
@@ -55,31 +60,64 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
     ? profile.username.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0) % 360
     : 200;
 
-  const profileAvatarIcon = profile ? (
-    profile.avatar_url ? (
-      <img
-        src={profile.avatar_url}
-        alt={profile.username}
-        className="w-5 h-5 rounded-full object-cover shadow-xs border border-white/80 dark:border-zinc-700"
-      />
-    ) : (
+  const renderProfileAvatar = (isActive: boolean) => {
+    if (!profile) {
+      return <User className="w-5 h-5" weight={isActive ? 'fill' : 'regular'} />;
+    }
+
+    const ringClass = isActive
+      ? 'ring-2 ring-primary-500 dark:ring-primary-400 ring-offset-1 ring-offset-white/80 dark:ring-offset-zinc-900'
+      : 'border border-white/80 dark:border-zinc-700';
+
+    if (profile.avatar_url) {
+      return (
+        <img
+          src={profile.avatar_url}
+          alt={profile.username}
+          className={cn('w-5 h-5 rounded-full object-cover shadow-xs transition-all', ringClass)}
+        />
+      );
+    }
+
+    return (
       <div
-        className="w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] text-white shadow-xs"
+        className={cn(
+          'w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] text-white shadow-xs transition-all',
+          ringClass
+        )}
         style={{ backgroundColor: `hsl(${userHue}, 70%, 50%)` }}
       >
         {profile.username.charAt(0).toUpperCase()}
       </div>
-    )
-  ) : (
-    <User className="w-5 h-5" />
-  );
+    );
+  };
 
-  const mobileTabs: { id: MainLayoutNavTarget; icon: React.ReactNode; label: string }[] = [
-    { id: 'dashboard', icon: <SquaresFour className="w-5 h-5" />, label: t('nav.dashboard', 'Pulpit') },
-    { id: 'learn', icon: <Lightning className="w-5 h-5" />, label: t('nav.learn', 'Nauka') },
-    { id: 'multiplayer', icon: <GameController className="w-5 h-5" />, label: t('nav.games', 'Graj') },
-    { id: 'schedule', icon: <Calendar className="w-5 h-5" />, label: t('nav.schedule', 'Harmonogram') },
-    { id: 'profile', icon: profileAvatarIcon, label: t('nav.profile', 'Profil') },
+  const mobileTabs: LiquidGlassTabItem[] = [
+    {
+      id: 'dashboard',
+      renderIcon: (isActive) => <SquaresFour className="w-5 h-5" weight={isActive ? 'fill' : 'regular'} />,
+      label: t('nav.dashboard', 'Pulpit'),
+    },
+    {
+      id: 'learn',
+      renderIcon: (isActive) => <Lightning className="w-5 h-5" weight={isActive ? 'fill' : 'regular'} />,
+      label: t('nav.learn', 'Nauka'),
+    },
+    {
+      id: 'multiplayer',
+      renderIcon: (isActive) => <GameController className="w-5 h-5" weight={isActive ? 'fill' : 'regular'} />,
+      label: t('nav.games', 'Graj'),
+    },
+    {
+      id: 'schedule',
+      renderIcon: (isActive) => <Calendar className="w-5 h-5" weight={isActive ? 'fill' : 'regular'} />,
+      label: t('nav.schedule', 'Harmonogram'),
+    },
+    {
+      id: 'profile',
+      renderIcon: renderProfileAvatar,
+      label: t('nav.profile', 'Profil'),
+    },
   ];
 
   const renderTab = (tab: { id: MainLayoutNavTarget; icon: React.ReactNode; label: string }) => {
@@ -203,51 +241,15 @@ export const MainLayout: FC<MainLayoutProps> = ({ children, onNavigate }) => {
         {children}
       </main>
 
-      {/* Mobile Floating Island TabBar (Apple iOS 18 & visionOS Style - Icon Only) */}
-      <div className="md:hidden fixed bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-0 right-0 z-40 flex justify-center px-3 pointer-events-none">
-        <nav 
-          aria-label={t('nav.mainNavigation', 'Nawigacja')}
-          className="pointer-events-auto flex items-center gap-1.5 p-1.5 rounded-full bg-white/85 dark:bg-zinc-900/85 backdrop-blur-2xl border border-zinc-200/80 dark:border-white/10 shadow-[0_12px_36px_rgba(0,0,0,0.12)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.55)]"
-        >
-          {mobileTabs.map(tab => {
-            const isActive = currentPhase === tab.id;
-            const isLocked = isInRoom && tab.id !== 'multiplayer';
-            return (
-              <motion.button
-                key={tab.id}
-                whileTap={isLocked ? undefined : { scale: 0.9 }}
-                onClick={() => handleTabClick(tab.id)}
-                aria-label={tab.label}
-                title={isLocked ? t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.') : tab.label}
-                className={cn(
-                  "relative flex items-center justify-center w-11 h-11 rounded-full transition-colors duration-200 select-none",
-                  isActive
-                    ? 'text-primary-600 dark:text-primary-400 cursor-pointer'
-                    : isLocked
-                    ? 'text-zinc-300 dark:text-zinc-600 cursor-not-allowed'
-                    : 'text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300 cursor-pointer'
-                )}
-              >
-                {isActive && (
-                  <motion.div
-                    layoutId="mobile-active-pill"
-                    className="absolute inset-0 bg-primary-500/10 dark:bg-primary-400/15 border border-primary-500/25 dark:border-primary-400/30 rounded-full -z-10 shadow-xs"
-                    transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
-                  />
-                )}
-                <span className={`shrink-0 [&>svg]:w-5 [&>svg]:h-5 transition-transform duration-200 ${isActive ? 'scale-110' : 'opacity-85'}`}>
-                  {tab.icon}
-                </span>
-                {isLocked && (
-                  <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center border border-zinc-300 dark:border-zinc-700">
-                    <LockKey className="w-2.5 h-2.5 text-zinc-500 dark:text-zinc-400" weight="bold" />
-                  </span>
-                )}
-              </motion.button>
-            );
-          })}
-        </nav>
-      </div>
+      {/* Mobile Liquid Glass Floating TabBar (Drag-to-Scrub Glass Lens) */}
+      <LiquidGlassTabBar
+        tabs={mobileTabs}
+        activeId={currentPhase}
+        isLockedTab={(id) => isInRoom && id !== 'multiplayer'}
+        lockedTooltip={t('multiplayer.navigationLocked', 'Jesteś w aktywnym pokoju. Opuść pokój, aby zmienić zakładkę.')}
+        ariaLabel={t('nav.mainNavigation', 'Nawigacja')}
+        onSelect={handleTabClick}
+      />
     </div>
   );
 };

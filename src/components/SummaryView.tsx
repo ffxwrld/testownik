@@ -1,5 +1,5 @@
 import { Trophy, BeerStein, Lightning, Mountains } from '@phosphor-icons/react';
-import { useState, useMemo, FC, useEffect } from 'react';
+import { useState, useMemo, FC, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -13,6 +13,7 @@ import { QuestionRenderer } from './QuestionRenderer';
 import { useMultiplayerContext } from '../contexts/MultiplayerContext';
 import { BackButton } from './common/BackButton';
 import { MultiplayerPodium } from './multiplayer/MultiplayerPodium';
+import { TugOfWarSummary } from './multiplayer/TugOfWarSummary';
 
 interface SummaryViewProps {
   session: SessionState;
@@ -49,6 +50,8 @@ export const SummaryView: FC<SummaryViewProps> = ({
     returnToLobby,
     currentUserId,
     isHost,
+    gameMode,
+    tugState,
   } = useMultiplayerContext();
 
   const isMultiplayerGame = Boolean(roomCode && players.length > 1);
@@ -77,16 +80,20 @@ export const SummaryView: FC<SummaryViewProps> = ({
 
   const totalErrors = session.doneStats.reduce((sum, s) => sum + s.wrongCount, 0);
 
-  // Broadcast completion and final stats to multiplayer peers
+  // Broadcast completion and final stats to multiplayer peers once per finished Race session
+  const broadcastedFinishKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (roomCode) {
-      broadcastTestProgress(100, {
-        accuracy,
-        timeSeconds: session.elapsedSeconds,
-        finishedAt: Date.now(),
-      });
-    }
-  }, [roomCode, broadcastTestProgress, accuracy, session.elapsedSeconds]);
+    if (!roomCode || gameMode !== 'race') return;
+    const finishKey = `${roomCode}:${sessionId}`;
+    if (broadcastedFinishKeyRef.current === finishKey) return;
+    broadcastedFinishKeyRef.current = finishKey;
+
+    broadcastTestProgress(100, {
+      accuracy,
+      timeSeconds: session.elapsedSeconds,
+      finishedAt: Date.now(),
+    });
+  }, [roomCode, gameMode, sessionId, broadcastTestProgress, accuracy, session.elapsedSeconds]);
 
   const handleBackToLobby = () => {
     if (roomCode) {
@@ -161,12 +168,22 @@ export const SummaryView: FC<SummaryViewProps> = ({
 
         {isMultiplayerGame && (
           <div className="w-full max-w-3xl mb-8 z-10">
-            <MultiplayerPodium
-              players={players}
-              currentUserId={currentUserId}
-              isHost={isHost}
-              onBackToLobby={handleBackToLobby}
-            />
+            {gameMode === 'tug_of_war' ? (
+              <TugOfWarSummary
+                players={players}
+                currentUserId={currentUserId}
+                isHost={isHost}
+                tugState={tugState}
+                onBackToLobby={handleBackToLobby}
+              />
+            ) : (
+              <MultiplayerPodium
+                players={players}
+                currentUserId={currentUserId}
+                isHost={isHost}
+                onBackToLobby={handleBackToLobby}
+              />
+            )}
           </div>
         )}
 

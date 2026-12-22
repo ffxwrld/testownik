@@ -22,7 +22,7 @@ import { useMultiplayerContext } from '../../contexts/MultiplayerContext';
 import { QuestionRenderer } from '../QuestionRenderer';
 import { MarkdownRenderer } from '../MarkdownRenderer';
 import { Button } from '../ui/Button';
-import { playCorrectSound, playWrongSound } from '../../utils/sound';
+import { playCorrectSound, playWrongSound, playGameOverSound } from '../../utils/sound';
 import { cn } from '../../utils/cn';
 
 interface PokerWagerViewProps {
@@ -31,6 +31,41 @@ interface PokerWagerViewProps {
 }
 
 const ANSWER_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+
+const PokerAvatar: React.FC<{
+  avatarUrl?: string;
+  username?: string;
+  className: string;
+  textClassName?: string;
+}> = ({ avatarUrl, username, className, textClassName = 'text-sm' }) => {
+  const [imgError, setImgError] = useState(false);
+  const label = username || 'G';
+  const initial = label.charAt(0).toUpperCase();
+
+  if (avatarUrl && !imgError) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={label}
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        className={cn('rounded-full object-cover shrink-0', className)}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        'rounded-full bg-zinc-200 dark:bg-zinc-700 flex items-center justify-center font-bold text-zinc-700 dark:text-zinc-200 shrink-0 select-none',
+        className,
+        textClassName
+      )}
+    >
+      {initial}
+    </div>
+  );
+};
 
 export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => {
   const { t } = useTranslation();
@@ -53,6 +88,7 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
   const [selectedAnswerIndices, setSelectedAnswerIndices] = useState<number[]>([]);
   const [hasSubmittedLocalAnswer, setHasSubmittedLocalAnswer] = useState(false);
   const soundPlayedRoundRef = useRef<number>(-1);
+  const endedSoundPlayedRef = useRef<boolean>(false);
 
   // Current question based on synchronized questionIndex
   const currentQuestion: Question | undefined = useMemo(() => {
@@ -68,13 +104,17 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
   // Reset local inputs upon entering a new round / wager phase
   useEffect(() => {
     if (pokerState.phase === 'wager') {
+      if (pokerState.currentRound === 1) {
+        soundPlayedRoundRef.current = -1;
+        endedSoundPlayedRef.current = false;
+      }
       setSelectedAnswerIndices([]);
       setHasSubmittedLocalAnswer(false);
       setSelectedWager(prev => Math.min(Math.max(10, prev), Math.max(10, myChips)));
     }
   }, [pokerState.currentRound, pokerState.phase, myChips]);
 
-  // Audio feedback on showdown
+  // Audio feedback on showdown & match end
   useEffect(() => {
     if (pokerState.phase === 'showdown' && soundPlayedRoundRef.current !== pokerState.currentRound) {
       soundPlayedRoundRef.current = pokerState.currentRound;
@@ -87,7 +127,12 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
         }
       }
     }
-  }, [pokerState.phase, pokerState.currentRound, pokerState.roundResults, myId]);
+    if (pokerState.phase === 'ended' && !endedSoundPlayedRef.current) {
+      endedSoundPlayedRef.current = true;
+      const topChips = Math.max(...players.map(p => pokerState.chips[p.userId] ?? 1000), myChips);
+      playGameOverSound(myChips >= topChips);
+    }
+  }, [pokerState.phase, pokerState.currentRound, pokerState.roundResults, pokerState.chips, players, myId, myChips]);
 
   const handleToggleAnswer = (idx: number) => {
     if (hasSubmittedLocalAnswer || pokerState.phase !== 'answering') return;
@@ -116,6 +161,46 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
 
     submitPokerAnswer(selectedAnswerIndices, isCorrect);
   };
+
+  const canSubmitAnswer =
+    selectedAnswerIndices.length > 0 || (currentQuestion?.correctAnswerIndices.length ?? 0) === 0;
+
+  // Keyboard shortcuts: 1-9/0 select answers during answering, Enter confirms wager or answer
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          (target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'range'))
+      ) {
+        return;
+      }
+
+      if (pokerState.phase === 'wager' && !hasWagered && e.key === 'Enter') {
+        e.preventDefault();
+        handleConfirmWager();
+        return;
+      }
+
+      if (pokerState.phase === 'answering' && !hasSubmittedLocalAnswer && currentQuestion) {
+        const keyIdx = ANSWER_KEYS.indexOf(e.key);
+        if (keyIdx >= 0 && keyIdx < currentQuestion.answers.length) {
+          e.preventDefault();
+          handleToggleAnswer(keyIdx);
+          return;
+        }
+        if (e.key === 'Enter' && canSubmitAnswer) {
+          e.preventDefault();
+          handleConfirmAnswer();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   // Rank players by chip balance for Podium / Leaderboard
   const rankedPlayers = useMemo(() => {
@@ -210,7 +295,6 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
           const chips = pokerState.chips[player.userId] ?? 1000;
           const isMe = player.userId === myId;
           const hasPlayerWagered = pokerState.wagers[player.userId] !== undefined;
-          const playerWagerVal = pokerState.wagers[player.userId] ?? 0;
           const hasPlayerAnswered = pokerState.answers[player.userId] !== undefined;
           const roundRes = pokerState.roundResults?.[player.userId];
 
@@ -225,17 +309,12 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
               )}
             >
               <div className="flex items-center gap-2.5">
-                {player.avatarUrl ? (
-                  <img
-                    src={player.avatarUrl}
-                    alt={player.username}
-                    className="w-9 h-9 rounded-full object-cover border border-black/[0.08] dark:border-white/[0.08]"
-                  />
-                ) : (
-                  <div className="w-9 h-9 rounded-full bg-zinc-200 dark:bg-zinc-700 flex items-center justify-center font-bold text-sm text-zinc-600 dark:text-zinc-300">
-                    {(player.username || 'G').charAt(0).toUpperCase()}
-                  </div>
-                )}
+                <PokerAvatar
+                  avatarUrl={player.avatarUrl}
+                  username={player.username}
+                  className="w-9 h-9 border border-black/[0.08] dark:border-white/[0.08]"
+                  textClassName="text-sm"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1">
                     <span className="font-semibold text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 truncate">
@@ -288,7 +367,7 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
                     roundRes.isCorrect ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
                   )}>
                     <Coins className="w-3 h-3" weight="fill" />
-                    <span>{roundRes.isCorrect ? `+${playerWagerVal}` : `-${playerWagerVal}`}</span>
+                    <span>{roundRes.chipDelta >= 0 ? `+${roundRes.chipDelta}` : `${roundRes.chipDelta}`}</span>
                   </span>
                 )}
               </div>
@@ -336,8 +415,8 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
                     isFirst
                       ? "border-amber-400/60 bg-amber-500/10 dark:bg-amber-950/30 shadow-md sm:-translate-y-2 order-1 sm:order-2"
                       : idx === 1
-                      ? "border-black/[0.08] dark:border-white/[0.08] bg-white/80 dark:bg-zinc-850/80 order-2 sm:order-1"
-                      : "border-amber-700/20 bg-white/80 dark:bg-zinc-850/80 order-3 sm:order-3"
+                      ? "border-black/[0.08] dark:border-white/[0.08] bg-white/80 dark:bg-zinc-800/80 order-2 sm:order-1"
+                      : "border-amber-700/20 bg-white/80 dark:bg-zinc-800/80 order-3 sm:order-3"
                   )}
                 >
                   <div className={cn(
@@ -353,17 +432,22 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
                       )}
                       weight="fill"
                     />
-                    <span>{idx === 0 ? '1. Miejsce' : idx === 1 ? '2. Miejsce' : '3. Miejsce'}</span>
+                    <span>
+                      {idx === 0
+                        ? t('multiplayer.podium.winner', '1. Miejsce')
+                        : idx === 1
+                        ? t('multiplayer.podium.secondPlace', '2. Miejsce')
+                        : t('multiplayer.podium.thirdPlace', '3. Miejsce')}
+                    </span>
                   </div>
 
                   <div className="mt-2 mb-3">
-                    {player.avatarUrl ? (
-                      <img src={player.avatarUrl} alt={player.username} className="w-14 h-14 rounded-full object-cover border-2 border-amber-500/50 shadow-xs" />
-                    ) : (
-                      <div className="w-14 h-14 rounded-full bg-zinc-200 dark:bg-zinc-700 flex items-center justify-center font-black text-lg text-zinc-700 dark:text-zinc-200">
-                        {(player.username || 'G').charAt(0).toUpperCase()}
-                      </div>
-                    )}
+                    <PokerAvatar
+                      avatarUrl={player.avatarUrl}
+                      username={player.username}
+                      className="w-14 h-14 border-2 border-amber-500/50 shadow-xs"
+                      textClassName="text-lg font-black"
+                    />
                   </div>
 
                   <h3 className="font-bold text-base text-zinc-900 dark:text-zinc-50 truncate max-w-full">
@@ -538,7 +622,7 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
                         "w-full p-4 rounded-2xl border text-left font-medium text-sm transition-all duration-150 flex items-center justify-between group active:scale-[0.985]",
                         isSelected
                           ? "border-amber-500 bg-amber-500/10 text-amber-950 dark:text-amber-100 shadow-xs ring-2 ring-amber-500/20"
-                          : "border-black/[0.08] dark:border-white/[0.08] bg-zinc-50/50 dark:bg-zinc-850/50 hover:border-amber-400 text-zinc-800 dark:text-zinc-200 cursor-pointer",
+                          : "border-black/[0.08] dark:border-white/[0.08] bg-zinc-50/50 dark:bg-zinc-800/50 hover:border-amber-400 text-zinc-800 dark:text-zinc-200 cursor-pointer",
                         hasSubmittedLocalAnswer && "cursor-default active:scale-100"
                       )}
                     >
@@ -569,7 +653,7 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
                 ) : (
                   <Button
                     variant="primary"
-                    disabled={selectedAnswerIndices.length === 0}
+                    disabled={!canSubmitAnswer}
                     onClick={handleConfirmAnswer}
                     className="px-8 py-3.5 rounded-2xl font-bold text-base flex items-center gap-2 shadow-lg shadow-primary-600/20 active:scale-[0.97]"
                   >
@@ -605,8 +689,8 @@ export const PokerWagerView: FC<PokerWagerViewProps> = ({ session, onQuit }) => 
                   <div className="flex-1">
                     <h4 className="font-extrabold text-base sm:text-lg">
                       {pokerState.roundResults[myId].isCorrect
-                        ? t('multiplayer.poker.showdownWon', { amount: myWager })
-                        : t('multiplayer.poker.showdownLost', { amount: myWager })}
+                        ? t('multiplayer.poker.showdownWon', { amount: Math.abs(pokerState.roundResults[myId].chipDelta) })
+                        : t('multiplayer.poker.showdownLost', { amount: Math.abs(pokerState.roundResults[myId].chipDelta) })}
                     </h4>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 font-mono tabular-nums">
                       {t('multiplayer.poker.nextRoundCountdown', { seconds: pokerState.timeLeftSeconds })}

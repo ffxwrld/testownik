@@ -42,6 +42,121 @@ export function assignTugOfWarTeams(players: Player[]): {
   return { teamA, teamB, teamByUserId };
 }
 
+/**
+ * Merges Supabase Presence sync snapshots into active race state without regressing
+ * broadcast progress/finish metadata or marking already-finished players as DNF.
+ */
+export function mergeRacePresencePlayers(prev: Player[], presentPlayers: Player[]): Player[] {
+  const dedupedPresent = new Map<string, Player>();
+  presentPlayers.forEach(np => {
+    dedupedPresent.set(np.userId, np);
+  });
+
+  const activeIds = new Set(dedupedPresent.keys());
+  const merged: Player[] = [];
+
+  dedupedPresent.forEach(np => {
+    const existing = prev.find(ep => ep.userId === np.userId);
+    if (existing) {
+      merged.push({
+        ...existing,
+        username: np.username || existing.username,
+        avatarUrl: np.avatarUrl || existing.avatarUrl,
+        isHost: np.isHost,
+        progress: Math.max(existing.progress ?? 0, np.progress ?? 0),
+        isDNF: false,
+        status: existing.status === 'disconnected' ? 'ready' : (existing.status || np.status),
+      });
+    } else {
+      merged.push(np);
+    }
+  });
+
+  prev.forEach(ep => {
+    if (!activeIds.has(ep.userId)) {
+      const alreadyFinished = ep.progress >= 100 || ep.finishedAt !== undefined;
+      if (alreadyFinished) {
+        merged.push({ ...ep, isDNF: false });
+      } else {
+        merged.push({ ...ep, status: 'disconnected', isDNF: true });
+      }
+    }
+  });
+
+  return merged;
+}
+
+/**
+ * Deterministic comparator for finished Race players.
+ * Ranks by actual elapsed solve time (immune to client wall-clock skew),
+ * breaks ties by accuracy (higher wins), then local arrival timestamp, then userId.
+ */
+export function compareFinishedRacePlayers(a: Player, b: Player): number {
+  const aHasTime = typeof a.timeSeconds === 'number' && Number.isFinite(a.timeSeconds);
+  const bHasTime = typeof b.timeSeconds === 'number' && Number.isFinite(b.timeSeconds);
+
+  if (aHasTime && bHasTime && a.timeSeconds !== b.timeSeconds) {
+    return a.timeSeconds! - b.timeSeconds!;
+  }
+
+  if (aHasTime && bHasTime) {
+    const aAcc = a.accuracy ?? -1;
+    const bAcc = b.accuracy ?? -1;
+    if (aAcc !== bAcc) {
+      return bAcc - aAcc;
+    }
+  }
+
+  const aFin = a.finishedAt ?? Infinity;
+  const bFin = b.finishedAt ?? Infinity;
+  if (aFin !== bFin) {
+    return aFin - bFin;
+  }
+
+  return a.userId.localeCompare(b.userId);
+}
+
+/**
+ * Ranks all players on the live Race track consistently with the Podium:
+ * Finished players first (ordered via compareFinishedRacePlayers),
+ * then active racers by progress descending, then DNF players last.
+ */
+export function rankRacePlayers(players: Player[]): Player[] {
+  return [...players].sort((a, b) => {
+    const aFinished = a.progress >= 100 || a.finishedAt !== undefined;
+    const bFinished = b.progress >= 100 || b.finishedAt !== undefined;
+    const aDNF = !aFinished && (a.status === 'disconnected' || Boolean(a.isDNF));
+    const bDNF = !bFinished && (b.status === 'disconnected' || Boolean(b.isDNF));
+
+    if (aDNF && !bDNF) return 1;
+    if (!aDNF && bDNF) return -1;
+
+    if (aFinished && bFinished) {
+      return compareFinishedRacePlayers(a, b);
+    }
+    if (aFinished && !bFinished) return -1;
+    if (!aFinished && bFinished) return 1;
+
+    if (b.progress !== a.progress) {
+      return b.progress - a.progress;
+    }
+
+    return a.userId.localeCompare(b.userId);
+  });
+}
+
+/**
+ * Returns userIds of currently connected (non-DNF) players for Poker phase gating
+ * so a disconnected player never stalls wager/answering transitions.
+ */
+export function getActivePokerUserIds(players: Player[], fallbackUserId?: string): string[] {
+  const active = players
+    .filter((p) => p.status !== 'disconnected' && !p.isDNF)
+    .map((p) => p.userId);
+  if (active.length > 0) return active;
+  return fallbackUserId ? [fallbackUserId] : [];
+}
+
 interface PresenceUser {
   userId: string;
   username: string;
@@ -252,18 +367,20 @@ export const useMultiplayer = () => {
       clearInterval(tugTimerRef.current);
       tugTimerRef.current = null;
     }
-    setTugState({
+    const resetTug: TugSyncPayload = {
       ropePosition: 0,
       timeLeftSeconds: 90,
       winner: null,
       winReason: null,
-    });
+    };
+    tugStateRef.current = resetTug;
+    setTugState(resetTug);
     if (pokerTimerRef.current) {
       clearInterval(pokerTimerRef.current);
       pokerTimerRef.current = null;
     }
     pokerAnswersCorrectRef.current = {};
-    setPokerState({
+    const resetPoker: PokerState = {
       currentRound: 1,
       totalRounds: 5,
       phase: 'wager',
@@ -273,7 +390,9 @@ export const useMultiplayer = () => {
       wagers: {},
       answers: {},
       roundResults: null,
-    });
+    };
+    pokerStateRef.current = resetPoker;
+    setPokerState(resetPoker);
     setGameModeState('race');
     gameModeRef.current = 'race';
   }, []);
@@ -408,13 +527,11 @@ export const useMultiplayer = () => {
     channel
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState();
-        const activeIds = new Set<string>();
         const presentPlayers: Player[] = [];
         
         Object.keys(state).forEach(key => {
           const presences = (state[key] || []) as unknown as PresenceUser[];
           presences.forEach(p => {
-            activeIds.add(p.userId);
             presentPlayers.push({
               userId: p.userId,
               username: p.username,
@@ -428,18 +545,7 @@ export const useMultiplayer = () => {
         
         setPlayers(prev => {
           if (raceStartedRef.current) {
-            const merged = presentPlayers.map(np => {
-              const existing = prev.find(ep => ep.userId === np.userId);
-              return existing
-                ? { ...existing, ...np, isDNF: false, status: existing.status === 'disconnected' ? 'ready' : (np.status || existing.status) }
-                : np;
-            });
-            prev.forEach(ep => {
-              if (!activeIds.has(ep.userId)) {
-                merged.push({ ...ep, status: 'disconnected', isDNF: true });
-              }
-            });
-            return merged;
+            return mergeRacePresencePlayers(prev, presentPlayers);
           }
           return presentPlayers;
         });
@@ -708,14 +814,29 @@ export const useMultiplayer = () => {
           gameModeRef.current = payload.mode;
         }
       })
-      .on('broadcast', { event: 'tug_pull' }, ({ payload }: { payload: TugPullPayload }) => {
+      .on('broadcast', { event: 'tug_pull' }, ({ payload }: { payload: TugPullPayload & { isCorrect?: boolean } }) => {
         if (isHostRef.current) {
-          if (!payload || typeof payload.delta !== 'number' || !Number.isFinite(payload.delta)) return;
+          if (!payload || typeof payload !== 'object') return;
           const current = tugStateRef.current;
           if (current.winner) return;
-          // Clamp pull delta to valid per-question range to prevent instant-knockout spoofing (NV-22)
-          const clampedDelta = Math.max(-25, Math.min(25, payload.delta));
-          const newPos = Math.max(-100, Math.min(100, current.ropePosition + clampedDelta));
+
+          let resolvedDelta: number;
+          if (typeof payload.userId === 'string' && typeof payload.isCorrect === 'boolean') {
+            // Host authoritatively derives team & pull force from canonical roster + answer result
+            const { teamByUserId } = assignTugOfWarTeams(playersRef.current);
+            const authorTeam: 'A' | 'B' | undefined = teamByUserId[payload.userId];
+            if (!authorTeam && playersRef.current.length > 0) return;
+            const team: 'A' | 'B' = authorTeam ?? 'A';
+            const safeStreak = typeof payload.streak === 'number' && Number.isFinite(payload.streak) ? Math.max(0, payload.streak) : 0;
+            const baseDelta = payload.isCorrect ? (safeStreak >= 3 ? 15 : 10) : -12;
+            resolvedDelta = team === 'A' ? -baseDelta : baseDelta;
+          } else {
+            if (typeof payload.delta !== 'number' || !Number.isFinite(payload.delta)) return;
+            // Clamp pull delta to valid per-question range to prevent instant-knockout spoofing (NV-22)
+            resolvedDelta = Math.max(-25, Math.min(25, payload.delta));
+          }
+
+          const newPos = Math.max(-100, Math.min(100, current.ropePosition + resolvedDelta));
           let winner: 'A' | 'B' | null = null;
           let winReason: 'knockout' | null = null;
           if (newPos <= -100) {
@@ -731,6 +852,7 @@ export const useMultiplayer = () => {
             winner,
             winReason,
           };
+          tugStateRef.current = updated;
           setTugState(updated);
           channelRef.current?.send({
             type: 'broadcast',
@@ -741,6 +863,7 @@ export const useMultiplayer = () => {
       })
       .on('broadcast', { event: 'tug_sync' }, ({ payload }: { payload: TugSyncPayload }) => {
         if (!payload || typeof payload !== 'object' || typeof payload.ropePosition !== 'number' || !Number.isFinite(payload.ropePosition)) return;
+        tugStateRef.current = payload;
         setTugState(payload);
       })
       .on('broadcast', { event: 'poker_sync' }, ({ payload }: { payload: PokerState }) => {
@@ -750,41 +873,36 @@ export const useMultiplayer = () => {
       })
       .on('broadcast', { event: 'poker_wager' }, ({ payload }: { payload: { userId: string; amount: number } }) => {
         if (!payload || typeof payload.userId !== 'string' || typeof payload.amount !== 'number' || !Number.isFinite(payload.amount)) return;
-        const currentPhase = pokerStateRef.current.phase;
-        if (currentPhase !== 'wager') return;
-        const balance = pokerStateRef.current.chips[payload.userId] ?? 1000;
+        const current = pokerStateRef.current;
+        if (current.phase !== 'wager') return;
+        if (current.wagers[payload.userId] !== undefined) return;
+        const balance = current.chips[payload.userId] ?? 1000;
         const safeAmount = Math.max(10, Math.min(balance, Math.round(payload.amount)));
-        setPokerState(prev => {
-          const updated = {
-            ...prev,
-            wagers: { ...prev.wagers, [payload.userId]: safeAmount }
-          };
-          pokerStateRef.current = updated;
-          return updated;
-        });
+        const nextWagers = { ...current.wagers, [payload.userId]: safeAmount };
+        const wagerUpdated: PokerState = {
+          ...current,
+          wagers: nextWagers,
+        };
+        pokerStateRef.current = wagerUpdated;
+        setPokerState(wagerUpdated);
+
         if (isHostRef.current) {
-          const current = pokerStateRef.current;
-          if (current.phase === 'wager') {
-            const nextWagers = { ...current.wagers, [payload.userId]: safeAmount };
-            const activeUserIds = playersRef.current.length > 0
-              ? playersRef.current.map(p => p.userId)
-              : (profile?.id ? [profile.id] : []);
-            const allWagered = activeUserIds.length > 0 && activeUserIds.every(uid => nextWagers[uid] !== undefined);
-            if (allWagered) {
-              const nextState: PokerState = {
-                ...current,
-                phase: 'answering',
-                timeLeftSeconds: 15,
-                wagers: nextWagers,
-              };
-              setPokerState(nextState);
-              pokerStateRef.current = nextState;
-              channelRef.current?.send({
-                type: 'broadcast',
-                event: 'poker_sync',
-                payload: nextState,
-              });
-            }
+          const activeUserIds = getActivePokerUserIds(playersRef.current, profile?.id);
+          const allWagered = activeUserIds.length > 0 && activeUserIds.every(uid => nextWagers[uid] !== undefined);
+          if (allWagered) {
+            const nextState: PokerState = {
+              ...wagerUpdated,
+              phase: 'answering',
+              timeLeftSeconds: 15,
+              wagers: nextWagers,
+            };
+            pokerStateRef.current = nextState;
+            setPokerState(nextState);
+            channelRef.current?.send({
+              type: 'broadcast',
+              event: 'poker_sync',
+              payload: nextState,
+            });
           }
         }
       })
@@ -795,53 +913,49 @@ export const useMultiplayer = () => {
           !Array.isArray(payload.selectedIndices) ||
           typeof payload.isCorrect !== 'boolean'
         ) return;
-        if (pokerStateRef.current.phase !== 'answering') return;
-        setPokerState(prev => {
-          const updated = {
-            ...prev,
-            answers: { ...prev.answers, [payload.userId]: payload.selectedIndices }
-          };
-          pokerStateRef.current = updated;
-          return updated;
-        });
+        const current = pokerStateRef.current;
+        if (current.phase !== 'answering') return;
+        if (current.answers[payload.userId] !== undefined) return;
+        const nextAnswers = { ...current.answers, [payload.userId]: payload.selectedIndices };
+        const answerUpdated: PokerState = {
+          ...current,
+          answers: nextAnswers,
+        };
+        pokerStateRef.current = answerUpdated;
+        setPokerState(answerUpdated);
+
         if (isHostRef.current) {
           pokerAnswersCorrectRef.current[payload.userId] = payload.isCorrect;
-          const current = pokerStateRef.current;
-          if (current.phase === 'answering') {
-            const nextAnswers = { ...current.answers, [payload.userId]: payload.selectedIndices };
-            const activeUserIds = playersRef.current.length > 0
-              ? playersRef.current.map(p => p.userId)
-              : (profile?.id ? [profile.id] : []);
-            const allAnswered = activeUserIds.length > 0 && activeUserIds.every(uid => nextAnswers[uid] !== undefined);
-            if (allAnswered) {
-              const roundResults: Record<string, { isCorrect: boolean; chipDelta: number }> = {};
-              const newChips = { ...current.chips };
-              activeUserIds.forEach(uid => {
-                const rawWager = current.wagers[uid] ?? 50;
-                const currentBal = newChips[uid] ?? 1000;
-                const wager = Math.max(10, Math.min(currentBal, Number.isFinite(rawWager) ? rawWager : 50));
-                const isCorrect = pokerAnswersCorrectRef.current[uid] ?? false;
-                const chipDelta = isCorrect ? wager : -wager;
-                const nextBal = Math.max(0, currentBal + chipDelta);
-                newChips[uid] = nextBal === 0 ? 100 : nextBal;
-                roundResults[uid] = { isCorrect, chipDelta };
-              });
-              const nextState: PokerState = {
-                ...current,
-                phase: 'showdown',
-                timeLeftSeconds: 6,
-                chips: newChips,
-                answers: nextAnswers,
-                roundResults,
-              };
-              setPokerState(nextState);
-              pokerStateRef.current = nextState;
-              channelRef.current?.send({
-                type: 'broadcast',
-                event: 'poker_sync',
-                payload: nextState,
-              });
-            }
+          const activeUserIds = getActivePokerUserIds(playersRef.current, profile?.id);
+          const allAnswered = activeUserIds.length > 0 && activeUserIds.every(uid => nextAnswers[uid] !== undefined);
+          if (allAnswered) {
+            const roundResults: Record<string, { isCorrect: boolean; chipDelta: number }> = {};
+            const newChips = { ...answerUpdated.chips };
+            activeUserIds.forEach(uid => {
+              const rawWager = answerUpdated.wagers[uid] ?? 50;
+              const currentBal = newChips[uid] ?? 1000;
+              const wager = Math.max(10, Math.min(currentBal, Number.isFinite(rawWager) ? rawWager : 50));
+              const isCorrect = pokerAnswersCorrectRef.current[uid] ?? false;
+              const chipDelta = isCorrect ? wager : -wager;
+              const nextBal = Math.max(0, currentBal + chipDelta);
+              newChips[uid] = nextBal === 0 ? 100 : nextBal;
+              roundResults[uid] = { isCorrect, chipDelta };
+            });
+            const nextState: PokerState = {
+              ...answerUpdated,
+              phase: 'showdown',
+              timeLeftSeconds: 6,
+              chips: newChips,
+              answers: nextAnswers,
+              roundResults,
+            };
+            pokerStateRef.current = nextState;
+            setPokerState(nextState);
+            channelRef.current?.send({
+              type: 'broadcast',
+              event: 'poker_sync',
+              payload: nextState,
+            });
           }
         }
       })
@@ -859,18 +973,20 @@ export const useMultiplayer = () => {
           clearInterval(tugTimerRef.current);
           tugTimerRef.current = null;
         }
-        setTugState({
+        const resetTug: TugSyncPayload = {
           ropePosition: 0,
           timeLeftSeconds: 90,
           winner: null,
           winReason: null,
-        });
+        };
+        tugStateRef.current = resetTug;
+        setTugState(resetTug);
         if (pokerTimerRef.current) {
           clearInterval(pokerTimerRef.current);
           pokerTimerRef.current = null;
         }
         pokerAnswersCorrectRef.current = {};
-        setPokerState({
+        const resetPoker: PokerState = {
           currentRound: 1,
           totalRounds: 5,
           phase: 'wager',
@@ -880,7 +996,9 @@ export const useMultiplayer = () => {
           wagers: {},
           answers: {},
           roundResults: null,
-        });
+        };
+        pokerStateRef.current = resetPoker;
+        setPokerState(resetPoker);
         setPlayers(prev => prev.map(p => ({
           ...p,
           progress: 0,
@@ -902,18 +1020,20 @@ export const useMultiplayer = () => {
           clearInterval(tugTimerRef.current);
           tugTimerRef.current = null;
         }
-        setTugState({
+        const resetTug: TugSyncPayload = {
           ropePosition: 0,
           timeLeftSeconds: 90,
           winner: null,
           winReason: null,
-        });
+        };
+        tugStateRef.current = resetTug;
+        setTugState(resetTug);
         if (pokerTimerRef.current) {
           clearInterval(pokerTimerRef.current);
           pokerTimerRef.current = null;
         }
         pokerAnswersCorrectRef.current = {};
-        setPokerState({
+        const resetPoker: PokerState = {
           currentRound: 1,
           totalRounds: 5,
           phase: 'wager',
@@ -923,7 +1043,9 @@ export const useMultiplayer = () => {
           wagers: {},
           answers: {},
           roundResults: null,
-        });
+        };
+        pokerStateRef.current = resetPoker;
+        setPokerState(resetPoker);
         setPlayers(prev => prev.map(p => ({
           ...p,
           progress: 0,
@@ -952,7 +1074,7 @@ export const useMultiplayer = () => {
           p.userId === payload.userId 
             ? { 
                 ...p, 
-                progress: safeProgress,
+                progress: raceStartedRef.current ? Math.max(p.progress, safeProgress) : safeProgress,
                 accuracy: safeAccuracy !== undefined ? safeAccuracy : p.accuracy,
                 timeSeconds: safeTime !== undefined ? safeTime : p.timeSeconds,
                 // Always stamp finish time locally instead of trusting spoofable caller finishedAt (NV-22)
@@ -1077,6 +1199,7 @@ export const useMultiplayer = () => {
       winner: null,
       winReason: null,
     };
+    tugStateRef.current = initialTug;
     setTugState(initialTug);
     if (pokerTimerRef.current) {
       clearInterval(pokerTimerRef.current);
@@ -1124,6 +1247,7 @@ export const useMultiplayer = () => {
       winner: null,
       winReason: null,
     };
+    tugStateRef.current = initialTug;
     setTugState(initialTug);
     if (pokerTimerRef.current) {
       clearInterval(pokerTimerRef.current);
@@ -1180,6 +1304,7 @@ export const useMultiplayer = () => {
         winner: null,
         winReason: null,
       };
+      tugStateRef.current = initialTug;
       setTugState(initialTug);
       channelRef.current?.send({
         type: 'broadcast',
@@ -1194,11 +1319,17 @@ export const useMultiplayer = () => {
       if (profile?.id && !initialChips[profile.id]) {
         initialChips[profile.id] = 1000;
       }
+      let startQuestionIndex = Math.floor(Math.random() * 10000);
+      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        const buf = new Uint32Array(1);
+        crypto.getRandomValues(buf);
+        startQuestionIndex = buf[0] % 10000;
+      }
       const initialPoker: PokerState = {
         currentRound: 1,
         totalRounds: pokerRounds ?? 5,
         phase: 'wager',
-        questionIndex: 0,
+        questionIndex: startQuestionIndex,
         timeLeftSeconds: 10,
         chips: initialChips,
         wagers: {},
@@ -1236,44 +1367,44 @@ export const useMultiplayer = () => {
     }
 
     tugTimerRef.current = setInterval(() => {
-      setTugState(prev => {
-        if (prev.winner || prev.timeLeftSeconds <= 0) {
-          if (tugTimerRef.current) {
-            clearInterval(tugTimerRef.current);
-            tugTimerRef.current = null;
-          }
-          return prev;
+      const prev = tugStateRef.current;
+      if (prev.winner || prev.timeLeftSeconds <= 0) {
+        if (tugTimerRef.current) {
+          clearInterval(tugTimerRef.current);
+          tugTimerRef.current = null;
         }
+        return;
+      }
 
-        const newTime = prev.timeLeftSeconds - 1;
-        let winner: 'A' | 'B' | 'tie' | null = prev.winner;
-        let winReason: 'knockout' | 'timeout' | null = prev.winReason;
+      const newTime = prev.timeLeftSeconds - 1;
+      let winner: 'A' | 'B' | 'tie' | null = prev.winner;
+      let winReason: 'knockout' | 'timeout' | null = prev.winReason;
 
-        if (newTime <= 0) {
-          winReason = 'timeout';
-          if (prev.ropePosition < 0) {
-            winner = 'A';
-          } else if (prev.ropePosition > 0) {
-            winner = 'B';
-          } else {
-            winner = 'tie';
-          }
+      if (newTime <= 0) {
+        winReason = 'timeout';
+        if (prev.ropePosition < 0) {
+          winner = 'A';
+        } else if (prev.ropePosition > 0) {
+          winner = 'B';
+        } else {
+          winner = 'tie';
         }
+      }
 
-        const updated: TugSyncPayload = {
-          ...prev,
-          timeLeftSeconds: Math.max(0, newTime),
-          winner,
-          winReason,
-        };
+      const updated: TugSyncPayload = {
+        ...prev,
+        timeLeftSeconds: Math.max(0, newTime),
+        winner,
+        winReason,
+      };
 
-        channelRef.current?.send({
-          type: 'broadcast',
-          event: 'tug_sync',
-          payload: updated,
-        });
+      tugStateRef.current = updated;
+      setTugState(updated);
 
-        return updated;
+      channelRef.current?.send({
+        type: 'broadcast',
+        event: 'tug_sync',
+        payload: updated,
       });
     }, 1000);
 
@@ -1296,33 +1427,23 @@ export const useMultiplayer = () => {
     }
 
     pokerTimerRef.current = setInterval(() => {
-      setPokerState(prev => {
-        if (prev.phase === 'ended') {
-          if (pokerTimerRef.current) {
-            clearInterval(pokerTimerRef.current);
-            pokerTimerRef.current = null;
-          }
-          return prev;
+      const prev = pokerStateRef.current;
+      if (prev.phase === 'ended') {
+        if (pokerTimerRef.current) {
+          clearInterval(pokerTimerRef.current);
+          pokerTimerRef.current = null;
         }
+        return;
+      }
 
-        const newTime = prev.timeLeftSeconds - 1;
+      const newTime = prev.timeLeftSeconds - 1;
+      let updated: PokerState;
 
-        if (newTime > 0) {
-          const updated: PokerState = { ...prev, timeLeftSeconds: newTime };
-          pokerStateRef.current = updated;
-          channelRef.current?.send({
-            type: 'broadcast',
-            event: 'poker_sync',
-            payload: updated,
-          });
-          return updated;
-        }
-
+      if (newTime > 0) {
+        updated = { ...prev, timeLeftSeconds: newTime };
+      } else {
         // Time expired for current phase!
-        let updated: PokerState;
-        const activeUserIds = playersRef.current.length > 0
-          ? playersRef.current.map(p => p.userId)
-          : (profile?.id ? [profile.id] : []);
+        const activeUserIds = getActivePokerUserIds(playersRef.current, profile?.id);
 
         if (prev.phase === 'wager') {
           const wagers = { ...prev.wagers };
@@ -1342,10 +1463,11 @@ export const useMultiplayer = () => {
           const roundResults: Record<string, { isCorrect: boolean; chipDelta: number }> = {};
           const newChips = { ...prev.chips };
           activeUserIds.forEach(uid => {
-            const wager = prev.wagers[uid] || 50;
+            const rawWager = prev.wagers[uid] ?? 50;
+            const currentBal = newChips[uid] ?? 1000;
+            const wager = Math.max(10, Math.min(currentBal, Number.isFinite(rawWager) ? rawWager : 50));
             const isCorrect = pokerAnswersCorrectRef.current[uid] ?? false;
             const chipDelta = isCorrect ? wager : -wager;
-            const currentBal = newChips[uid] ?? 1000;
             const nextBal = Math.max(0, currentBal + chipDelta);
             newChips[uid] = nextBal === 0 ? 100 : nextBal;
             roundResults[uid] = { isCorrect, chipDelta };
@@ -1380,14 +1502,14 @@ export const useMultiplayer = () => {
         } else {
           updated = prev;
         }
+      }
 
-        pokerStateRef.current = updated;
-        channelRef.current?.send({
-          type: 'broadcast',
-          event: 'poker_sync',
-          payload: updated,
-        });
-        return updated;
+      pokerStateRef.current = updated;
+      setPokerState(updated);
+      channelRef.current?.send({
+        type: 'broadcast',
+        event: 'poker_sync',
+        payload: updated,
       });
     }, 1000);
 
@@ -1401,36 +1523,35 @@ export const useMultiplayer = () => {
 
   const submitPokerWager = useCallback((amount: number) => {
     if (!profile || !channelRef.current || !raceStartedRef.current) return;
+    const current = pokerStateRef.current;
+    if (current.phase !== 'wager') return;
+    if (current.wagers[profile.id] !== undefined) return;
+    const balance = current.chips[profile.id] ?? 1000;
+    const safeAmount = Math.max(10, Math.min(balance, Math.round(amount)));
+
     channelRef.current.send({
       type: 'broadcast',
       event: 'poker_wager',
-      payload: { userId: profile.id, amount }
-    });
-    setPokerState(prev => {
-      const updated = {
-        ...prev,
-        wagers: { ...prev.wagers, [profile.id]: amount }
-      };
-      pokerStateRef.current = updated;
-      return updated;
+      payload: { userId: profile.id, amount: safeAmount }
     });
 
+    const nextWagers = { ...current.wagers, [profile.id]: safeAmount };
+    const optimistic: PokerState = { ...current, wagers: nextWagers };
+    pokerStateRef.current = optimistic;
+    setPokerState(optimistic);
+
     if (isHost) {
-      const current = pokerStateRef.current;
-      const nextWagers = { ...current.wagers, [profile.id]: amount };
-      const activeUserIds = playersRef.current.length > 0
-        ? playersRef.current.map(p => p.userId)
-        : (profile?.id ? [profile.id] : []);
+      const activeUserIds = getActivePokerUserIds(playersRef.current, profile.id);
       const allWagered = activeUserIds.length > 0 && activeUserIds.every(uid => nextWagers[uid] !== undefined);
-      if (allWagered && current.phase === 'wager') {
+      if (allWagered) {
         const nextState: PokerState = {
-          ...current,
+          ...optimistic,
           phase: 'answering',
           timeLeftSeconds: 15,
           wagers: nextWagers,
         };
-        setPokerState(nextState);
         pokerStateRef.current = nextState;
+        setPokerState(nextState);
         channelRef.current.send({
           type: 'broadcast',
           event: 'poker_sync',
@@ -1442,50 +1563,48 @@ export const useMultiplayer = () => {
 
   const submitPokerAnswer = useCallback((selectedIndices: number[], isCorrect: boolean) => {
     if (!profile || !channelRef.current || !raceStartedRef.current) return;
+    const current = pokerStateRef.current;
+    if (current.phase !== 'answering') return;
+    if (current.answers[profile.id] !== undefined) return;
+
     channelRef.current.send({
       type: 'broadcast',
       event: 'poker_answer',
       payload: { userId: profile.id, selectedIndices, isCorrect }
     });
-    setPokerState(prev => {
-      const updated = {
-        ...prev,
-        answers: { ...prev.answers, [profile.id]: selectedIndices }
-      };
-      pokerStateRef.current = updated;
-      return updated;
-    });
+
+    const nextAnswers = { ...current.answers, [profile.id]: selectedIndices };
+    const optimistic: PokerState = { ...current, answers: nextAnswers };
+    pokerStateRef.current = optimistic;
+    setPokerState(optimistic);
 
     if (isHost) {
       pokerAnswersCorrectRef.current[profile.id] = isCorrect;
-      const current = pokerStateRef.current;
-      const nextAnswers = { ...current.answers, [profile.id]: selectedIndices };
-      const activeUserIds = playersRef.current.length > 0
-        ? playersRef.current.map(p => p.userId)
-        : (profile?.id ? [profile.id] : []);
+      const activeUserIds = getActivePokerUserIds(playersRef.current, profile.id);
       const allAnswered = activeUserIds.length > 0 && activeUserIds.every(uid => nextAnswers[uid] !== undefined);
-      if (allAnswered && current.phase === 'answering') {
+      if (allAnswered) {
         const roundResults: Record<string, { isCorrect: boolean; chipDelta: number }> = {};
-        const newChips = { ...current.chips };
+        const newChips = { ...optimistic.chips };
         activeUserIds.forEach(uid => {
-          const wager = current.wagers[uid] || 50;
+          const rawWager = optimistic.wagers[uid] ?? 50;
+          const currentBal = newChips[uid] ?? 1000;
+          const wager = Math.max(10, Math.min(currentBal, Number.isFinite(rawWager) ? rawWager : 50));
           const correct = pokerAnswersCorrectRef.current[uid] ?? false;
           const chipDelta = correct ? wager : -wager;
-          const currentBal = newChips[uid] ?? 1000;
           const nextBal = Math.max(0, currentBal + chipDelta);
           newChips[uid] = nextBal === 0 ? 100 : nextBal;
           roundResults[uid] = { isCorrect: correct, chipDelta };
         });
         const nextState: PokerState = {
-          ...current,
+          ...optimistic,
           phase: 'showdown',
           timeLeftSeconds: 6,
           chips: newChips,
           answers: nextAnswers,
           roundResults,
         };
-        setPokerState(nextState);
         pokerStateRef.current = nextState;
+        setPokerState(nextState);
         channelRef.current.send({
           type: 'broadcast',
           event: 'poker_sync',
@@ -1536,6 +1655,7 @@ export const useMultiplayer = () => {
         winner,
         winReason,
       };
+      tugStateRef.current = updated;
       setTugState(updated);
       channelRef.current.send({
         type: 'broadcast',

@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Users, Medal, Car, FlagCheckered } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
-import { Player } from '../../hooks/useMultiplayer';
+import { Player, rankRacePlayers } from '../../hooks/useMultiplayer';
 import { cn } from '../../utils/cn';
 
 interface MultiplayerRaceTrackProps {
@@ -18,40 +18,56 @@ export const MultiplayerRaceTrack: React.FC<MultiplayerRaceTrackProps> = ({
 }) => {
   const { t } = useTranslation();
   const [finishBanner, setFinishBanner] = useState<string | null>(null);
+  const [failedAvatars, setFailedAvatars] = useState<Record<string, boolean>>({});
   const finishedIdsRef = useRef<Set<string>>(new Set());
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sort players by progress (descending), active first, DNF last
-  const rankedPlayers = useMemo(() => {
-    return [...players].sort((a, b) => {
-      const aDNF = a.status === 'disconnected' || a.isDNF;
-      const bDNF = b.status === 'disconnected' || b.isDNF;
-      if (aDNF && !bDNF) return 1;
-      if (!aDNF && bDNF) return -1;
-      if (b.progress !== a.progress) {
-        return b.progress - a.progress;
-      }
-      if (a.finishedAt && b.finishedAt) {
-        return a.finishedAt - b.finishedAt;
-      }
-      return 0;
-    });
-  }, [players]);
+  // Sort players consistently with MultiplayerPodium (finished -> active by progress -> DNF)
+  const rankedPlayers = useMemo(() => rankRacePlayers(players), [players]);
 
-  // Detect when a player crosses the finish line
+  // Clear banner timer on unmount
   useEffect(() => {
-    players.forEach((p) => {
+    return () => {
+      if (bannerTimerRef.current) {
+        clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Detect when a player crosses the finish line & reset tracking on rematch
+  useEffect(() => {
+    const anyFinished = players.some((p) => p.progress >= 100 || Boolean(p.finishedAt));
+    if (!anyFinished) {
+      if (finishedIdsRef.current.size > 0) {
+        finishedIdsRef.current.clear();
+        setFinishBanner(null);
+      }
+      return;
+    }
+
+    let latestMsg: string | null = null;
+    for (const p of players) {
       const isFinished = p.progress >= 100 || Boolean(p.finishedAt);
       if (isFinished && !finishedIdsRef.current.has(p.userId)) {
         finishedIdsRef.current.add(p.userId);
         const isMe = p.userId === currentUserId;
-        const msg = isMe
+        latestMsg = isMe
           ? t('multiplayer.race.finishedYou')
           : t('multiplayer.race.finishedOther', { name: p.username });
-        setFinishBanner(msg);
-        const timer = setTimeout(() => setFinishBanner(null), 3500);
-        return () => clearTimeout(timer);
       }
-    });
+    }
+
+    if (latestMsg) {
+      setFinishBanner(latestMsg);
+      if (bannerTimerRef.current) {
+        clearTimeout(bannerTimerRef.current);
+      }
+      bannerTimerRef.current = setTimeout(() => {
+        setFinishBanner(null);
+        bannerTimerRef.current = null;
+      }, 3500);
+    }
   }, [players, currentUserId, t]);
 
   const myRankIndex = rankedPlayers.findIndex((p) => p.userId === currentUserId);
@@ -110,39 +126,43 @@ export const MultiplayerRaceTrack: React.FC<MultiplayerRaceTrackProps> = ({
           </div>
         </div>
 
-        {/* The Track */}
-        <div className="relative h-11 sm:h-12 w-full bg-zinc-100/90 dark:bg-zinc-800/60 rounded-xl flex items-center overflow-hidden border border-zinc-200/50 dark:border-zinc-700/50 shadow-inner">
-          {/* Start Line Marker */}
-          <div className="absolute left-4 top-2 bottom-2 w-0.5 bg-zinc-300 dark:bg-zinc-600 rounded-full pointer-events-none" />
+        {/* The Track (outer container stays overflow-visible so badges & hover tooltips are never clipped) */}
+        <div className="relative h-11 sm:h-12 w-full mt-2 bg-zinc-100/90 dark:bg-zinc-800/60 rounded-xl flex items-center overflow-visible border border-zinc-200/50 dark:border-zinc-700/50 shadow-inner">
+          {/* Clipped decorative track surface */}
+          <div className="absolute inset-0 rounded-xl overflow-hidden pointer-events-none">
+            {/* Start Line Marker */}
+            <div className="absolute left-4 top-2 bottom-2 w-0.5 bg-zinc-300 dark:bg-zinc-600 rounded-full" />
 
-          {/* Milestone markers */}
-          <div className="absolute left-10 right-14 inset-y-0 flex justify-between pointer-events-none items-center opacity-25">
-            <div className="w-px h-3 bg-zinc-400" />
-            <div className="w-px h-4 bg-zinc-400" />
-            <div className="w-px h-3 bg-zinc-400" />
-            <div className="w-px h-4 bg-zinc-400" />
-          </div>
+            {/* Milestone markers */}
+            <div className="absolute left-10 right-14 inset-y-0 flex justify-between items-center opacity-25">
+              <div className="w-px h-3 bg-zinc-400" />
+              <div className="w-px h-4 bg-zinc-400" />
+              <div className="w-px h-3 bg-zinc-400" />
+              <div className="w-px h-4 bg-zinc-400" />
+            </div>
 
-          {/* Finish Line (Checkered pattern) */}
-          <div className="absolute right-9 sm:right-10 top-0 bottom-0 w-2.5 flex flex-col justify-between overflow-hidden opacity-50 dark:opacity-75 pointer-events-none border-x border-zinc-400/40 dark:border-zinc-500/40 bg-[linear-gradient(45deg,#18181b_25%,transparent_25%),linear-gradient(-45deg,#18181b_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#18181b_75%),linear-gradient(-45deg,transparent_75%,#18181b_75%)] dark:bg-[linear-gradient(45deg,#f4f4f5_25%,transparent_25%),linear-gradient(-45deg,#f4f4f5_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#f4f4f5_75%),linear-gradient(-45deg,transparent_75%,#f4f4f5_75%)] [background-size:6px_6px] [background-position:0_0,0_3px,3px_-3px,-3px_0]" />
+            {/* Finish Line (Checkered pattern) */}
+            <div className="absolute right-9 sm:right-10 top-0 bottom-0 w-2.5 flex flex-col justify-between overflow-hidden opacity-50 dark:opacity-75 border-x border-zinc-400/40 dark:border-zinc-500/40 bg-[linear-gradient(45deg,#18181b_25%,transparent_25%),linear-gradient(-45deg,#18181b_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#18181b_75%),linear-gradient(-45deg,transparent_75%,#18181b_75%)] dark:bg-[linear-gradient(45deg,#f4f4f5_25%,transparent_25%),linear-gradient(-45deg,#f4f4f5_25%,transparent_25%),linear-gradient(45deg,transparent_75%,#f4f4f5_75%),linear-gradient(-45deg,transparent_75%,#f4f4f5_75%)] [background-size:6px_6px] [background-position:0_0,0_3px,3px_-3px,-3px_0]" />
 
-          {/* Finish Line Flag */}
-          <div className="absolute right-2 sm:right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 z-10 select-none pointer-events-none text-zinc-700 dark:text-zinc-200">
-            <FlagCheckered className="w-4 h-4 drop-shadow-xs" weight="duotone" />
+            {/* Finish Line Flag */}
+            <div className="absolute right-2 sm:right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 z-10 select-none text-zinc-700 dark:text-zinc-200">
+              <FlagCheckered className="w-4 h-4 drop-shadow-xs" weight="duotone" />
+            </div>
           </div>
 
           {/* Moving Avatars (From start at left-4 to finish line at right-9/10) */}
           <div className="absolute left-4 right-9 sm:right-10 top-0 bottom-0">
             {players.map((p) => {
               const isMe = p.userId === currentUserId;
-              const isDisconnected = p.status === 'disconnected' || p.isDNF;
               const isFinished = p.progress >= 100 || Boolean(p.finishedAt);
+              const isDisconnected = !isFinished && (p.status === 'disconnected' || Boolean(p.isDNF));
               const progressValue = isFinished ? 100 : Math.max(0, Math.min(100, p.progress));
               const initial = (p.username || 'Gracz').charAt(0).toUpperCase();
               const hue =
                 (p.username || 'Gracz')
                   .split('')
                   .reduce((acc, char) => acc + char.charCodeAt(0), 0) % 360;
+              const showImg = Boolean(p.avatarUrl && !failedAvatars[p.userId]);
 
               return (
                 <motion.div
@@ -154,10 +174,12 @@ export const MultiplayerRaceTrack: React.FC<MultiplayerRaceTrackProps> = ({
                   transition={{ type: 'spring', damping: 28, stiffness: 220 }}
                 >
                   <div className={`relative group cursor-pointer ${isDisconnected ? 'opacity-40 grayscale' : ''}`}>
-                    {p.avatarUrl ? (
+                    {showImg ? (
                       <img
                         src={p.avatarUrl}
                         alt={p.username}
+                        referrerPolicy="no-referrer"
+                        onError={() => setFailedAvatars((prev) => ({ ...prev, [p.userId]: true }))}
                         className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full object-cover shadow-sm transition-all ${
                           isFinished
                             ? 'ring-2 ring-amber-400 dark:ring-amber-300 ring-offset-2 dark:ring-offset-zinc-900 shadow-amber-500/30 shadow-md scale-110'

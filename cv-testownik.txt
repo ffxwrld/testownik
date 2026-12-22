@@ -1,0 +1,12 @@
+Testownik — hybrydowa aplikacja edukacyjna (Web + Desktop: macOS, Windows, Linux)
+Stack: TypeScript (strict), React 19, Vite, Electron, Tailwind CSS v4, Supabase (PostgreSQL, RLS, Edge Functions, Realtime), WebRTC, SWR, IndexedDB, Framer Motion, Vitest, i18next
+
+- Zaprojektowałem hybrydową aplikację Web + Desktop (React 19, TypeScript strict, Electron) z jednym kodem bazowym, cross-platform buildami (macOS arm64/x64, Windows NSIS, Linux AppImage/deb) oraz auto-updates (electron-updater).
+- Wydzieliłem logikę domenową do headless custom hooks bez zewnętrznych store'ów (zero Redux/Zustand), wspierając architekturę offline-first (SWR + IndexedDB dla obrazów i zasobów + localStorage dla sesji).
+- Zaimplementowałem moduł multiplayer real-time (tryby Race, Poker, Tug of War) na Supabase Realtime z obsługą migracji hosta (host migration), synchronizacją stanu i walidacją bezpieczeństwa rozgrywki.
+- Stworzyłem bezpośredni transfer baz pytań P2P przez WebRTC z chunkingiem danych i parowaniem przez kod QR.
+- Zaprojektowałem bazę PostgreSQL w Supabase (10 migracji SQL: gamifikacja, aktywność, znajomi, leaderboardy) z Row Level Security (RLS) oraz utwardzonymi procedurami RPC.
+- Wdrożyłem AI Tutora przez Supabase Edge Function (generate-hint) z bazodanowym rate limitingiem.
+- Utwardziłem bezpieczeństwo aplikacji Electron (contextIsolation: true, nodeIntegration: false, ścisłe contextBridge IPC, walidacja dozwolonych URL-i i protokołów).
+- Zbudowałem parser baz pytań (ZIP/TXT/obrazki), kreator testów, eksport do PDF, renderer Markdown + LaTeX (KaTeX), system powtórek (Spaced Repetition), Command Palette oraz i18n.
+- Napisałem 23 zestawy testów jednostkowych i bezpieczeństwa w Vitest (silniki testów/gier, migracja hosta, P2P, parser, eksport PDF).

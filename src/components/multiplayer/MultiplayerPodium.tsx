@@ -1,13 +1,48 @@
-import React, { useEffect, useRef, useMemo } from 'react';
+import React, { useEffect, useRef, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkle, CircleNotch, Crown, Medal, FlagCheckered, Trophy, Users } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
-import { Player } from '../../hooks/useMultiplayer';
+import { Player, compareFinishedRacePlayers } from '../../hooks/useMultiplayer';
 import { formatTime } from '../../utils/session';
 import { playGameOverSound } from '../../utils/sound';
+import { cn } from '@/utils/cn';
 import { Button } from '../ui/Button';
 import { ProgressBar } from '../ui/ProgressBar';
+
+const PodiumAvatar: React.FC<{
+  avatarUrl?: string;
+  username?: string;
+  className: string;
+  textClassName?: string;
+}> = ({ avatarUrl, username, className, textClassName = 'text-base' }) => {
+  const [imgError, setImgError] = useState(false);
+  const label = username || 'Gracz';
+  const initial = label.charAt(0).toUpperCase();
+  const hue = label.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 360;
+
+  if (avatarUrl && !imgError) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={label}
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        className={cn('rounded-full object-cover', className)}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={cn('rounded-full flex items-center justify-center font-bold text-white select-none', className, textClassName)}
+      style={{ backgroundColor: `hsl(${hue}, 68%, 48%)` }}
+      aria-label={label}
+    >
+      {initial}
+    </div>
+  );
+};
 
 interface MultiplayerPodiumProps {
   players: Player[];
@@ -51,29 +86,11 @@ export const MultiplayerPodium: React.FC<MultiplayerPodiumProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const announcedFinishedIdsRef = useRef<Set<string>>(new Set());
 
-  // 1. Finished players sorted strictly by finish order:
-  // - First: finished timestamp (who crossed the line first)
-  // - Second: total elapsed time
-  // - Third: accuracy
+  // 1. Finished players sorted deterministically by elapsed time -> accuracy -> arrival timestamp
   const finishedPlayers = useMemo(() => {
     return players
       .filter((p) => p.progress >= 100 || p.finishedAt !== undefined)
-      .sort((a, b) => {
-        if (a.finishedAt && b.finishedAt && a.finishedAt !== b.finishedAt) {
-          return a.finishedAt - b.finishedAt;
-        }
-        const aTime = a.timeSeconds ?? Infinity;
-        const bTime = b.timeSeconds ?? Infinity;
-        if (aTime !== bTime) {
-          return aTime - bTime;
-        }
-        const aAcc = a.accuracy ?? 0;
-        const bAcc = b.accuracy ?? 0;
-        if (aAcc !== bAcc) {
-          return bAcc - aAcc;
-        }
-        return 0;
-      });
+      .sort(compareFinishedRacePlayers);
   }, [players]);
 
   // 2. Racing players: actively answering questions (progress < 100, not DNF)
@@ -262,10 +279,11 @@ export const MultiplayerPodium: React.FC<MultiplayerPodiumProps> = ({
                   className="relative mb-3 flex flex-col items-center text-center w-full"
                 >
                   <div className="relative">
-                    <img
-                      src={second.avatarUrl}
-                      alt={second.username}
-                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-slate-300 dark:border-slate-500 shadow-lg ring-4 ring-slate-200/50 dark:ring-slate-700/50"
+                    <PodiumAvatar
+                      avatarUrl={second.avatarUrl}
+                      username={second.username}
+                      className="w-14 h-14 sm:w-16 sm:h-16 border-2 border-slate-300 dark:border-slate-500 shadow-lg ring-4 ring-slate-200/50 dark:ring-slate-700/50"
+                      textClassName="text-lg sm:text-xl"
                     />
                     <div className="absolute -bottom-2 -right-1 w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 flex items-center justify-center shadow-md">
                       <Medal className="w-3.5 h-3.5 text-slate-400" weight="fill" />
@@ -338,10 +356,11 @@ export const MultiplayerPodium: React.FC<MultiplayerPodiumProps> = ({
                 <Crown className="w-8 h-8 text-amber-400 drop-shadow-sm" weight="fill" />
               </motion.div>
               <div className="relative">
-                <img
-                  src={winner.avatarUrl}
-                  alt={winner.username}
-                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-full object-cover border-4 border-amber-400 dark:border-amber-400 shadow-xl ring-4 ring-amber-300/40 dark:ring-amber-500/20"
+                <PodiumAvatar
+                  avatarUrl={winner.avatarUrl}
+                  username={winner.username}
+                  className="w-18 h-18 sm:w-20 sm:h-20 border-4 border-amber-400 dark:border-amber-400 shadow-xl ring-4 ring-amber-300/40 dark:ring-amber-500/20"
+                  textClassName="text-xl sm:text-2xl"
                 />
                 <div className="absolute -bottom-2 -right-1 w-7 h-7 rounded-full bg-amber-100 dark:bg-amber-950 border border-amber-400 dark:border-amber-500 flex items-center justify-center shadow-md">
                   <Medal className="w-4 h-4 text-amber-500" weight="fill" />
@@ -386,10 +405,11 @@ export const MultiplayerPodium: React.FC<MultiplayerPodiumProps> = ({
                   className="relative mb-3 flex flex-col items-center text-center w-full"
                 >
                   <div className="relative">
-                    <img
-                      src={third.avatarUrl}
-                      alt={third.username}
-                      className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-amber-700 dark:border-amber-600 shadow-lg ring-4 ring-amber-700/20 dark:ring-amber-700/30"
+                    <PodiumAvatar
+                      avatarUrl={third.avatarUrl}
+                      username={third.username}
+                      className="w-14 h-14 sm:w-16 sm:h-16 border-2 border-amber-700 dark:border-amber-600 shadow-lg ring-4 ring-amber-700/20 dark:ring-amber-700/30"
+                      textClassName="text-lg sm:text-xl"
                     />
                     <div className="absolute -bottom-2 -right-1 w-6 h-6 rounded-full bg-amber-950/20 dark:bg-amber-950/40 border border-amber-700/60 dark:border-amber-700/80 flex items-center justify-center shadow-md">
                       <Medal className="w-3.5 h-3.5 text-amber-700 dark:text-amber-600" weight="fill" />
@@ -476,10 +496,11 @@ export const MultiplayerPodium: React.FC<MultiplayerPodiumProps> = ({
                     className="flex items-center justify-between px-4 py-2.5 rounded-xl border bg-zinc-50/70 dark:bg-zinc-800/40 border-zinc-200/60 dark:border-zinc-700/50"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={p.avatarUrl}
-                        alt={p.username}
-                        className="w-8 h-8 rounded-full border border-zinc-200 dark:border-zinc-700 object-cover"
+                      <PodiumAvatar
+                        avatarUrl={p.avatarUrl}
+                        username={p.username}
+                        className="w-8 h-8 border border-zinc-200 dark:border-zinc-700 shrink-0"
+                        textClassName="text-xs"
                       />
                       <div className="min-w-0">
                         <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate flex items-center gap-1.5">
@@ -543,10 +564,11 @@ export const MultiplayerPodium: React.FC<MultiplayerPodiumProps> = ({
                     <span className="w-5 text-center text-xs font-bold text-zinc-400 font-mono">
                       #{rank}
                     </span>
-                    <img
-                      src={p.avatarUrl}
-                      alt={p.username}
-                      className="w-8 h-8 rounded-full border border-zinc-200 dark:border-zinc-700 object-cover"
+                    <PodiumAvatar
+                      avatarUrl={p.avatarUrl}
+                      username={p.username}
+                      className="w-8 h-8 border border-zinc-200 dark:border-zinc-700 shrink-0"
+                      textClassName="text-xs"
                     />
                     <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
                       {p.username}

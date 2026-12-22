@@ -82,6 +82,14 @@ describe('useMultiplayer Tug of War & Game Modes', () => {
     });
 
     expect(result.current.tugState.ropePosition).toBe(-13);
+
+    // Two pulls within the same render tick must both accumulate (tugStateRef stays synced)
+    act(() => {
+      result.current.pullRope(true, 1);
+      result.current.pullRope(true, 3);
+    });
+
+    expect(result.current.tugState.ropePosition).toBe(-38);
   });
 
   it('assigns identical teams across peers regardless of player array order', () => {

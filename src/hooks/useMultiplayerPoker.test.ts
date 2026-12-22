@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '../test/hookTester';
-import { useMultiplayer } from './useMultiplayer';
+import { useMultiplayer, getActivePokerUserIds, type Player } from './useMultiplayer';
 
 vi.mock('../lib/supabase', () => ({
   supabase: {
@@ -128,5 +128,38 @@ describe('useMultiplayer Poker Mode', () => {
       isCorrect: true,
       chipDelta: 300,
     });
+  });
+
+  it('excludes disconnected and DNF players from active Poker phase gating', () => {
+    const players: Player[] = [
+      { userId: 'host', username: 'Host', avatarUrl: '', isHost: true, status: 'ready', progress: 0 },
+      { userId: 'guest-ok', username: 'Guest', avatarUrl: '', isHost: false, status: 'ready', progress: 0 },
+      { userId: 'guest-left', username: 'Left', avatarUrl: '', isHost: false, status: 'disconnected', isDNF: true, progress: 0 },
+    ];
+
+    expect(getActivePokerUserIds(players, 'host')).toEqual(['host', 'guest-ok']);
+    expect(getActivePokerUserIds([], 'host')).toEqual(['host']);
+  });
+
+  it('ignores duplicate wagers or answers submitted in the same round', async () => {
+    const { result } = renderHook(() => useMultiplayer());
+
+    await act(async () => {
+      await result.current.joinRoom('654321', true);
+    });
+
+    act(() => {
+      result.current.setGameMode('poker');
+      result.current.startRace(5);
+    });
+
+    act(() => {
+      result.current.submitPokerWager(200);
+      // Duplicate wager should be ignored
+      result.current.submitPokerWager(900);
+    });
+
+    expect(result.current.pokerState.wagers['host-123']).toBe(200);
+    expect(result.current.pokerState.phase).toBe('answering');
   });
 });

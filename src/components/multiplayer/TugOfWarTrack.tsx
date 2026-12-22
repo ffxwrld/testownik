@@ -160,36 +160,43 @@ export const TugOfWarTrack: React.FC<TugOfWarTrackProps> = ({
         </div>
       </div>
 
-      {/* The Rope Track */}
-      <div className="relative h-13 w-full bg-zinc-100/80 dark:bg-zinc-900/80 backdrop-blur-md rounded-2xl flex items-center overflow-hidden border border-black/[0.06] dark:border-white/[0.08] shadow-inner px-4">
-        {/* Left Side (Team A zone) gradient fill */}
-        <div
-          className="absolute inset-y-0 left-0 bg-blue-500/10 dark:bg-blue-500/15 transition-all duration-300 pointer-events-none"
-          style={{ width: `${Math.max(0, 50 - markerPercent / 2)}%` }}
-        />
-        {/* Right Side (Team B zone) gradient fill */}
-        <div
-          className="absolute inset-y-0 right-0 bg-amber-500/10 dark:bg-amber-500/15 transition-all duration-300 pointer-events-none"
-          style={{ width: `${Math.max(0, markerPercent / 2)}%` }}
-        />
+      {/* The Rope Track (outer container stays overflow-visible so the tension pill is never clipped) */}
+      <div className="relative h-13 w-full mb-3 bg-zinc-100/80 dark:bg-zinc-900/80 backdrop-blur-md rounded-2xl flex items-center overflow-visible border border-black/[0.06] dark:border-white/[0.08] shadow-inner px-4">
+        {/* Clipped decorative track surface */}
+        <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none">
+          {/* Team A advantage fill (grows from center 50% leftward to markerPercent) */}
+          {ropePosition < 0 && (
+            <div
+              className="absolute inset-y-0 bg-blue-500/15 dark:bg-blue-500/20 transition-all duration-300"
+              style={{ left: `${markerPercent}%`, width: `${50 - markerPercent}%` }}
+            />
+          )}
+          {/* Team B advantage fill (grows from center 50% rightward to markerPercent) */}
+          {ropePosition > 0 && (
+            <div
+              className="absolute inset-y-0 bg-amber-500/15 dark:bg-amber-500/20 transition-all duration-300"
+              style={{ left: '50%', width: `${markerPercent - 50}%` }}
+            />
+          )}
 
-        {/* Center Neutral Zero Line */}
-        <div className="absolute left-1/2 -translate-x-1/2 top-0 bottom-0 w-0.5 bg-zinc-300/80 dark:bg-zinc-700/80 flex flex-col justify-between py-1.5 items-center z-0 pointer-events-none opacity-70">
-          <span className="w-1 h-1 rounded-full bg-zinc-400 dark:bg-zinc-500" />
-          <span className="w-1 h-1 rounded-full bg-zinc-400 dark:bg-zinc-500" />
-        </div>
-
-        {/* Left KO Goal Area */}
-        <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-1 pointer-events-none">
-          <div className="px-2 py-0.5 rounded-lg bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[9px] font-mono font-bold tracking-tight uppercase border border-blue-500/25 backdrop-blur-xs">
-            K.O. A
+          {/* Center Neutral Zero Line */}
+          <div className="absolute left-1/2 -translate-x-1/2 top-0 bottom-0 w-0.5 bg-zinc-300/80 dark:bg-zinc-700/80 flex flex-col justify-between py-1.5 items-center z-0 opacity-70">
+            <span className="w-1 h-1 rounded-full bg-zinc-400 dark:bg-zinc-500" />
+            <span className="w-1 h-1 rounded-full bg-zinc-400 dark:bg-zinc-500" />
           </div>
-        </div>
 
-        {/* Right KO Goal Area */}
-        <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-1 pointer-events-none">
-          <div className="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-mono font-bold tracking-tight uppercase border border-amber-500/25 backdrop-blur-xs">
-            K.O. B
+          {/* Left KO Goal Area */}
+          <div className="absolute left-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-1">
+            <div className="px-2 py-0.5 rounded-lg bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[9px] font-mono font-bold tracking-tight uppercase border border-blue-500/25 backdrop-blur-xs">
+              K.O. A
+            </div>
+          </div>
+
+          {/* Right KO Goal Area */}
+          <div className="absolute right-2 top-1/2 -translate-y-1/2 z-10 flex items-center gap-1">
+            <div className="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-mono font-bold tracking-tight uppercase border border-amber-500/25 backdrop-blur-xs">
+              K.O. B
+            </div>
           </div>
         </div>
 

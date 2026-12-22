@@ -1,4 +1,4 @@
-import { type FC, useState, useEffect } from 'react';
+import { type FC, useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Trophy, Moon, Check } from '@phosphor-icons/react';
 import { useMultiplayerContext } from '../contexts/MultiplayerContext';
@@ -32,10 +32,16 @@ const StandardTestView: FC<TestViewProps> = ({
   onQuit,
 }) => {
   const { t } = useTranslation();
+  const { roomCode, players, broadcastTestProgress, currentUserId, gameMode, tugState, pullRope } = useMultiplayerContext();
+  const isMultiplayer = Boolean(roomCode);
+  const isTugFinished = gameMode === 'tug_of_war' && Boolean(tugState?.winner);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
   const [confirmQuit, setConfirmQuit] = useState(false);
   const [showingPrevious, setShowingPrevious] = useState(false);
   const [showChunkPrompt, setShowChunkPrompt] = useState(
-    () => session.questions.length > 80 && session.chunkConfig === undefined
+    () => !isMultiplayer && session.questions.length > 80 && session.chunkConfig === undefined
   );
   const [showChunkSelector, setShowChunkSelector] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -57,13 +63,15 @@ const StandardTestView: FC<TestViewProps> = ({
   };
 
   useEffect(() => {
+    if (isMultiplayer) {
+      setShowChunkPrompt(false);
+      setShowChunkSelector(false);
+      return;
+    }
     if (session.questions.length > 80 && session.chunkConfig === undefined) {
       setShowChunkPrompt(true);
     }
-  }, [sessionId, session.questions.length, session.chunkConfig]);
-
-  const { roomCode, players, broadcastTestProgress, currentUserId, gameMode, tugState, pullRope } = useMultiplayerContext();
-  const isMultiplayer = Boolean(roomCode);
+  }, [isMultiplayer, sessionId, session.questions.length, session.chunkConfig]);
   
   const engine = useTestEngine({
     session,
@@ -73,6 +81,8 @@ const StandardTestView: FC<TestViewProps> = ({
     showingPrevious,
     setShowingPrevious,
     instantMode: isMultiplayer,
+    infiniteLoop: Boolean(roomCode && gameMode === 'tug_of_war'),
+    disabled: isTugFinished,
     onAnswerEvaluated: (isCorrect, streak) => {
       if (roomCode && gameMode === 'tug_of_war') {
         pullRope(isCorrect, streak);
@@ -81,23 +91,23 @@ const StandardTestView: FC<TestViewProps> = ({
   });
 
   useEffect(() => {
-    if (roomCode && engine.progressPercent !== undefined) {
+    if (roomCode && gameMode === 'race' && engine.progressPercent !== undefined) {
       broadcastTestProgress(engine.progressPercent);
     }
-  }, [engine.progressPercent, roomCode, broadcastTestProgress]);
+  }, [engine.progressPercent, roomCode, gameMode, broadcastTestProgress]);
 
-  // Auto-finish transition when Tug of War game is concluded
+  // Auto-finish transition when Tug of War game is concluded (uses sessionRef so timer never resets)
   useEffect(() => {
     if (gameMode === 'tug_of_war' && tugState?.winner) {
       const timer = setTimeout(() => {
         onSessionUpdate({
-          ...session,
+          ...sessionRef.current,
           phase: 'summary',
         });
       }, 3500);
       return () => clearTimeout(timer);
     }
-  }, [gameMode, tugState?.winner, onSessionUpdate, session]);
+  }, [gameMode, tugState?.winner, onSessionUpdate]);
 
   return (
     <div className="flex-1 bg-zinc-50 dark:bg-zinc-950 flex flex-col">
@@ -137,8 +147,8 @@ const StandardTestView: FC<TestViewProps> = ({
         confirmQuit={confirmQuit}
         onQuitToggle={() => setConfirmQuit(!confirmQuit)}
         onQuitConfirm={onQuit}
-        chunkLabel={engine.chunkLabel}
-        onOpenChunkSelector={() => setShowChunkSelector(true)}
+        chunkLabel={isMultiplayer ? undefined : engine.chunkLabel}
+        onOpenChunkSelector={isMultiplayer ? undefined : () => setShowChunkSelector(true)}
         isSidebarCollapsed={isSidebarCollapsed}
         onToggleSidebar={isMultiplayer ? undefined : handleToggleSidebar}
         hideProgressBar={Boolean(roomCode && players.length > 1)}
@@ -205,7 +215,7 @@ const StandardTestView: FC<TestViewProps> = ({
               key={engine.shakeKey}
               animate={engine.shakeKey > 0 ? { x: [0, -10, 10, -6, 6, -3, 3, 0] } : {}}
               transition={{ duration: 0.3, ease: 'easeInOut' }}
-              className="w-full flex-1 min-w-0"
+              className={`w-full flex-1 min-w-0 transition-opacity ${isTugFinished ? 'pointer-events-none opacity-75' : ''}`}
             >
               <QuestionCard
                 questionKey={engine.questionKey}
@@ -281,49 +291,51 @@ const StandardTestView: FC<TestViewProps> = ({
         />
       )}
 
-      {/* Chunk prompt modal for large databases (> 80 questions) */}
-      <ChunkPromptModal
-        isOpen={showChunkPrompt}
-        totalQuestions={session.questions.length}
-        baseName={session.baseName || t('sessionsList.defaultBaseName', 'Baza pytań')}
-        onConfirm={async (chunkSize) => {
-          setShowChunkPrompt(false);
-          await engine.configureChunking(chunkSize);
-        }}
-      />
+      {/* Chunk modals are disabled in multiplayer to keep all racers on the same question pool */}
+      {!isMultiplayer && (
+        <>
+          <ChunkPromptModal
+            isOpen={showChunkPrompt}
+            totalQuestions={session.questions.length}
+            baseName={session.baseName || t('sessionsList.defaultBaseName', 'Baza pytań')}
+            onConfirm={async (chunkSize) => {
+              setShowChunkPrompt(false);
+              await engine.configureChunking(chunkSize);
+            }}
+          />
 
-      {/* Chunk part selector */}
-      <ChunkSelectorModal
-        isOpen={showChunkSelector}
-        onClose={() => setShowChunkSelector(false)}
-        chunks={engine.chunks}
-        activeChunkIndex={engine.activeChunkIndex}
-        questions={session.questions}
-        doneIds={session.done}
-        baseName={session.baseName || t('sessionsList.defaultBaseName', 'Baza pytań')}
-        onSelectChunk={async (chunkIndex) => {
-          setShowChunkSelector(false);
-          await engine.switchChunk(chunkIndex);
-        }}
-        onReconfigureChunks={() => {
-          setShowChunkSelector(false);
-          setShowChunkPrompt(true);
-        }}
-      />
+          <ChunkSelectorModal
+            isOpen={showChunkSelector}
+            onClose={() => setShowChunkSelector(false)}
+            chunks={engine.chunks}
+            activeChunkIndex={engine.activeChunkIndex}
+            questions={session.questions}
+            doneIds={session.done}
+            baseName={session.baseName || t('sessionsList.defaultBaseName', 'Baza pytań')}
+            onSelectChunk={async (chunkIndex) => {
+              setShowChunkSelector(false);
+              await engine.switchChunk(chunkIndex);
+            }}
+            onReconfigureChunks={() => {
+              setShowChunkSelector(false);
+              setShowChunkPrompt(true);
+            }}
+          />
 
-      {/* Chunk completion celebration modal */}
-      {engine.activeChunk && (
-        <ChunkCompletionModal
-          isOpen={engine.isChunkCompleted && !showChunkSelector && !showChunkPrompt}
-          chunkIndex={engine.activeChunk.index}
-          totalChunks={engine.chunks.length}
-          chunkQuestionsCount={engine.activeChunk.totalQuestions}
-          hasNextChunk={engine.activeChunk.index + 1 < engine.chunks.length}
-          onNextChunk={() => engine.switchChunk(engine.activeChunk!.index + 1)}
-          onRepeatChunk={() => engine.repeatChunk()}
-          onOpenSelector={() => setShowChunkSelector(true)}
-          onFinishTest={() => engine.finishTest()}
-        />
+          {engine.activeChunk && (
+            <ChunkCompletionModal
+              isOpen={engine.isChunkCompleted && !showChunkSelector && !showChunkPrompt}
+              chunkIndex={engine.activeChunk.index}
+              totalChunks={engine.chunks.length}
+              chunkQuestionsCount={engine.activeChunk.totalQuestions}
+              hasNextChunk={engine.activeChunk.index + 1 < engine.chunks.length}
+              onNextChunk={() => engine.switchChunk(engine.activeChunk!.index + 1)}
+              onRepeatChunk={() => engine.repeatChunk()}
+              onOpenSelector={() => setShowChunkSelector(true)}
+              onFinishTest={() => engine.finishTest()}
+            />
+          )}
+        </>
       )}
     </div>
   );

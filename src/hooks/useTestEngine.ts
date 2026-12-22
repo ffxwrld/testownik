@@ -26,6 +26,8 @@ interface UseTestEngineProps {
   showingPrevious: boolean;
   setShowingPrevious: React.Dispatch<React.SetStateAction<boolean>>;
   instantMode?: boolean;
+  infiniteLoop?: boolean;
+  disabled?: boolean;
   onAnswerEvaluated?: (isCorrect: boolean, streak: number) => void;
 }
 
@@ -40,6 +42,8 @@ export function useTestEngine({
   showingPrevious,
   setShowingPrevious,
   instantMode = false,
+  infiniteLoop = false,
+  disabled = false,
   onAnswerEvaluated,
 }: UseTestEngineProps) {
   const [elapsed, setElapsed] = useState(session.elapsedSeconds);
@@ -64,6 +68,11 @@ export function useTestEngine({
   elapsedRef.current = elapsed;
   const lastActivityRef = useRef(Date.now());
   const processedSessionRef = useRef<SessionState | null>(null);
+  const sessionAnswerStreakRef = useRef(0);
+
+  useEffect(() => {
+    sessionAnswerStreakRef.current = 0;
+  }, [sessionId]);
 
   useEffect(() => {
     return () => {
@@ -174,7 +183,7 @@ export function useTestEngine({
 
   const evaluateAnswer = useCallback(
     (chosenIndices: number[]) => {
-      if (feedback !== null || isTransitioning || !currentQuestion) return;
+      if (disabled || feedback !== null || isTransitioning || !currentQuestion) return;
 
       const isSkip = chosenIndices.length === 0;
       const isNoneCorrectQuestion = correctShuffledIndices.length === 0;
@@ -208,8 +217,9 @@ export function useTestEngine({
         setOptimisticWrongCount((currentItem?.wrongCount ?? 0) + 1);
       }
 
-      const evaluatedStreak = isCorrect ? ((currentItem?.consecutiveCorrect ?? 0) + 1) : 0;
-      onAnswerEvaluated?.(isCorrect, evaluatedStreak);
+      const nextAnswerStreak = isCorrect ? sessionAnswerStreakRef.current + 1 : 0;
+      sessionAnswerStreakRef.current = nextAnswerStreak;
+      onAnswerEvaluated?.(isCorrect, nextAnswerStreak);
 
       const newFeedback: AnswerFeedback = {
         selectedAnswerIndices: chosenIndices,
@@ -222,9 +232,29 @@ export function useTestEngine({
 
       const currentElapsed = elapsedRef.current;
       const baseSession = { ...sessionRef.current, elapsedSeconds: currentElapsed };
-      const updatedSession = isCorrect
+      let updatedSession = isCorrect
         ? processCorrectAnswer(baseSession)
         : processWrongAnswer(baseSession);
+
+      // In endless multiplayer modes (e.g. Tug of War), reshuffle and keep feeding questions
+      // until the match ends by knockout or timer expiration.
+      if (infiniteLoop && updatedSession.queue.length === 0 && updatedSession.questions.length > 0) {
+        const reshuffled = shuffle(updatedSession.questions);
+        const firstQuestion = reshuffled[0];
+        updatedSession = {
+          ...updatedSession,
+          phase: 'test',
+          currentQuestionIndex: 0,
+          queue: reshuffled.map((q) => ({
+            questionId: q.id,
+            requiredCorrectStreak: 1,
+            consecutiveCorrect: 0,
+            wrongCount: 0,
+            firstAnswerWrong: false,
+          })),
+          shuffledAnswerOrder: firstQuestion ? shuffleIndices(firstQuestion.answers.length) : [],
+        };
+      }
 
       saveSession(updatedSession, sessionId).catch(console.error);
       processedSessionRef.current = updatedSession;
@@ -249,11 +279,13 @@ export function useTestEngine({
     },
     [
       feedback,
+      disabled,
       isTransitioning,
       currentQuestion,
       correctShuffledIndices,
       currentItem,
       instantMode,
+      infiniteLoop,
       sessionId,
       handleNext,
       onAnswerEvaluated,
@@ -267,6 +299,7 @@ export function useTestEngine({
 
   const handleToggleAnswer = useCallback(
     (shuffledIndex: number) => {
+      if (disabled) return;
       if (feedback !== null) {
         if (instantMode) {
           handleNext();
@@ -291,7 +324,7 @@ export function useTestEngine({
         }
       });
     },
-    [feedback, isTransitioning, currentQuestion, isMultiAnswer, instantMode, handleNext, evaluateAnswer]
+    [disabled, feedback, isTransitioning, currentQuestion, isMultiAnswer, instantMode, handleNext, evaluateAnswer]
   );
 
   useEffect(() => {
