@@ -74,11 +74,12 @@ export const HintButton: React.FC<HintButtonProps> = ({ questionText, options })
     try {
       const result = await generateHint(questionText, options, i18n.language);
       setHint(result);
-    } catch (err: any) {
-      if (err.message === 'OFFLINE') {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : '';
+      if (message === 'OFFLINE') {
         setError('Włącz internet, aby skorzystać z pomocy sztucznej inteligencji.');
-      } else if (err.message && err.message !== 'Nie udało się pobrać podpowiedzi.') {
-        setError(err.message);
+      } else if (message && message !== 'Nie udało się pobrać podpowiedzi.') {
+        setError(message);
       } else {
         setError('Błąd połączenia. AI ma chwilową czkawkę.');
       }

@@ -74,23 +74,33 @@ if (typeof window !== 'undefined' && window.crypto) {
 }
 
 // Polyfill globalThis dla bardzo starych urządzeń
-if (typeof globalThis === 'undefined') {
-  (window as any).globalThis = window;
+if (typeof globalThis === 'undefined' && typeof window !== 'undefined') {
+  Object.defineProperty(window, 'globalThis', {
+    value: window,
+    configurable: true,
+    writable: true,
+  });
 }
 
 // Polyfill Array.prototype.at (Chrome < 92)
-if (!(Array.prototype as any).at) {
-  (Array.prototype as any).at = function(n: number) {
-    n = Math.trunc(n) || 0;
-    if (n < 0) n += this.length;
-    if (n < 0 || n >= this.length) return undefined;
-    return this[n];
+const arrayProto = Array.prototype as unknown as {
+  at?: <T>(this: T[], n: number) => T | undefined;
+};
+if (!arrayProto.at) {
+  arrayProto.at = function <T>(this: T[], n: number): T | undefined {
+    const idx = Math.trunc(n) || 0;
+    const normalized = idx < 0 ? idx + this.length : idx;
+    if (normalized < 0 || normalized >= this.length) return undefined;
+    return this[normalized];
   };
 }
 
 // Polyfill String.prototype.replaceAll (Chrome < 85)
-if (!(String.prototype as any).replaceAll) {
-  (String.prototype as any).replaceAll = function(str: string | RegExp, newStr: string) {
+const stringProto = String.prototype as unknown as {
+  replaceAll?: (this: string, str: string | RegExp, newStr: string) => string;
+};
+if (!stringProto.replaceAll) {
+  stringProto.replaceAll = function (this: string, str: string | RegExp, newStr: string): string {
     if (Object.prototype.toString.call(str).toLowerCase() === '[object regexp]') {
       return this.replace(str as RegExp, newStr);
     }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Calendar, dateFnsLocalizer, View, Views } from 'react-big-calendar';
-import { format, parse, startOfWeek, getDay, isValid, parseISO, startOfDay } from 'date-fns';
+import { format, parse, startOfWeek, getDay, isValid, parseISO, startOfDay, type Locale } from 'date-fns';
 import { pl, enUS } from 'date-fns/locale';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
@@ -23,7 +23,7 @@ const locales = { pl, en: enUS, 'en-US': enUS };
 const localizer = dateFnsLocalizer({
   format,
   parse,
-  startOfWeek: (date: Date, options?: { locale?: any }) => startOfWeek(date, options || { locale: pl }),
+  startOfWeek: (date: Date, options?: { locale?: Locale }) => startOfWeek(date, options || { locale: pl }),
   getDay,
   locales,
 });
